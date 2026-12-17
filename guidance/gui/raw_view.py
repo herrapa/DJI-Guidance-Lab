@@ -1,4 +1,4 @@
-"""Rådatafliken: statistik per händelsetyp, avkodade fält och hexdump av C-strukturerna."""
+"""The raw data tab: statistics per event type, decoded fields and a hex dump of the C structs."""
 from __future__ import annotations
 
 import ctypes as C
@@ -8,6 +8,7 @@ from PySide6 import QtCore, QtWidgets
 
 from .. import sdk
 from ..events import KIND_NAMES, STREAM_KINDS
+from ..i18n import N_, tr
 from ..telemetry import EventStats
 from .theme import mono_font
 
@@ -32,10 +33,10 @@ def hexdump(data: bytes, width: int = 16) -> str:
 
 
 def struct_fields(kind: str, raw: bytes) -> str:
-    """Avkodar råa bytes med motsvarande ctypes-struktur, ett fält per rad."""
+    """Decodes raw bytes with the matching ctypes struct, one field per line."""
     cls = STRUCT_FOR_KIND.get(kind)
     if cls is None or not raw:
-        return "(okänd struktur)"
+        return tr("(unknown struct)")
     s = cls.from_buffer_copy(raw[: C.sizeof(cls)].ljust(C.sizeof(cls), b"\0"))
     lines = []
     for name, _ in cls._fields_:
@@ -55,15 +56,15 @@ def _payload_bytes(ev) -> int:
 
 
 class RawPanel(QtWidgets.QWidget):
-    COLUMNS = ["Typ", "Antal", "Hz", "frame_index", "time_stamp [ms]", "Bytes", "Senaste värden"]
+    COLUMNS = [N_("Type"), N_("Count"), "Hz", "frame_index", "time_stamp [ms]", N_("Bytes"), N_("Latest values")]
 
     def __init__(self, stats: EventStats, parent=None):
         super().__init__(parent)
         self.stats = stats
-        self.rows: dict[str, int] = {}  # kind -> tabellrad
+        self.rows: dict[str, int] = {}  # kind -> table row
         lay = QtWidgets.QVBoxLayout(self)
         self.table = QtWidgets.QTableWidget(0, len(self.COLUMNS))
-        self.table.setHorizontalHeaderLabels(self.COLUMNS)
+        self.table.setHorizontalHeaderLabels([tr(c) for c in self.COLUMNS])
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(22)
         self.table.horizontalHeader().setStretchLastSection(True)
@@ -75,7 +76,7 @@ class RawPanel(QtWidgets.QWidget):
         self.fields = self._text_box()
         self.hex = self._text_box()
         split = QtWidgets.QSplitter(QtCore.Qt.Horizontal)
-        for widget, title in ((self.fields, "Avkodade fält (vald rad)"), (self.hex, "Hexdump av rå C-struktur (vald rad)")):
+        for widget, title in ((self.fields, tr("Decoded fields (selected row)")), (self.hex, tr("Hex dump of raw C struct (selected row)"))):
             box = QtWidgets.QGroupBox(title)
             QtWidgets.QVBoxLayout(box).addWidget(widget)
             split.addWidget(box)
@@ -99,7 +100,7 @@ class RawPanel(QtWidgets.QWidget):
                     self.table.setItem(row, c, QtWidgets.QTableWidgetItem(""))
             ev = st.last
             values = [
-                KIND_NAMES.get(kind, kind),
+                tr(KIND_NAMES[kind]) if kind in KIND_NAMES else kind,
                 str(st.count),
                 f"{self.stats.current_rate(kind, now):5.1f}",
                 str(ev.frame_index),
@@ -120,7 +121,7 @@ class RawPanel(QtWidgets.QWidget):
             return
         ev = self.stats.kinds[kind].last
         self.fields.setPlainText(struct_fields(kind, ev.raw))
-        self.hex.setPlainText(f"{len(ev.raw)} bytes\n\n" + hexdump(ev.raw))
+        self.hex.setPlainText(tr("{count} bytes", count=len(ev.raw)) + "\n\n" + hexdump(ev.raw))
 
     def reset(self) -> None:
         self.rows.clear()

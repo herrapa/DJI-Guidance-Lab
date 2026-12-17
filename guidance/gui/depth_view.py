@@ -1,4 +1,4 @@
-"""Hur djup visas: färgskalor, avståndsintervall (fast eller automatiskt) och brusfilter."""
+"""How depth is shown: color maps, distance range (fixed or automatic) and noise filter."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -8,8 +8,17 @@ import pyqtgraph as pg
 
 from ..events import ImageFrame
 from ..filters import DepthFilter
+from ..i18n import N_
 
-COLORMAPS = ["Turbo (RGB)", "Jet (RGB)", "Blå (sekventiell)", "magma", "viridis", "Grå"]
+COLORMAPS = [  # (id, label)
+    ("turbo", N_("Turbo (RGB)")),
+    ("jet", N_("Jet (RGB)")),
+    ("blue", N_("Blue (sequential)")),
+    ("magma", "magma"),
+    ("viridis", "viridis"),
+    ("grey", N_("Grey")),
+]
+DEFAULT_COLORMAP = COLORMAPS[0][0]
 INVALID_RGB = np.array([40, 40, 40], np.uint8)
 
 
@@ -25,23 +34,23 @@ def _lut_from_stops(stops) -> np.ndarray:
     return np.stack([np.interp(x, pos, cols[:, i]) for i in range(3)], axis=1).astype(np.uint8)
 
 
-def make_lut(name: str) -> np.ndarray:
-    """Färgtabell 256×3 uint8 där index 0 = längst bort och 255 = närmast."""
-    if name == "Turbo (RGB)":
-        # utan turbos mörkaste violetta ände, så att "långt bort" inte förväxlas med ogiltigt (grått)
+def make_lut(colormap_id: str) -> np.ndarray:
+    """Color table 256×3 uint8 where index 0 = farthest and 255 = nearest."""
+    if colormap_id == "turbo":
+        # without turbo's darkest violet end, so "far away" is not confused with invalid (grey)
         return pg.colormap.get("turbo").getLookupTable(0.1, 1.0, 256, alpha=False).astype(np.uint8)
-    if name == "Jet (RGB)":
+    if colormap_id == "jet":
         return _lut_from_stops([(0.0, "#00007f"), (0.125, "#0000ff"), (0.375, "#00ffff"), (0.625, "#ffff00"), (0.875, "#ff0000"), (1.0, "#7f0000")])
-    if name == "Blå (sekventiell)":
+    if colormap_id == "blue":
         return _lut_from_stops([(0.0, "#0b1a2e"), (0.45, "#1c5aa6"), (0.75, "#338ced"), (1.0, "#d6ebff")])
-    if name == "Grå":
+    if colormap_id == "grey":
         g = np.arange(256, dtype=np.uint8)
         return np.stack([g, g, g], axis=1)
-    return pg.colormap.get(name).getLookupTable(0.0, 1.0, 256, alpha=False).astype(np.uint8)
+    return pg.colormap.get(colormap_id).getLookupTable(0.0, 1.0, 256, alpha=False).astype(np.uint8)
 
 
 def colorize_nearness(depth: np.ndarray, dmin: float, dmax: float, lut: np.ndarray) -> np.ndarray:
-    """Djup i meter -> RGB (H,W,3). Nära = slutet av färgtabellen, NaN = grått."""
+    """Depth in meters -> RGB (H,W,3). Near = end of the color table, NaN = grey."""
     t = 1.0 - (depth - dmin) / max(dmax - dmin, 1e-6)
     idx = np.nan_to_num(np.clip(t, 0.0, 1.0) * 255.0, nan=0.0).astype(np.uint8)
     rgb = lut[idx]
@@ -51,7 +60,7 @@ def colorize_nearness(depth: np.ndarray, dmin: float, dmax: float, lut: np.ndarr
 
 @dataclass
 class DepthView:
-    """Visningsinställningar som delas av bildrutor, 3D-vy och ögonblicksbilder."""
+    """Display settings shared by image tiles, the 3D view and snapshots."""
 
     dmin: float
     dmax: float
@@ -66,7 +75,7 @@ class DepthView:
 
 
 class AutoRange:
-    """Följer 2:a–98:e percentilen av giltiga djup i bildrutorna, mjukt utjämnat."""
+    """Follows the 2nd–98th percentile of valid depths in the frames, smoothed."""
 
     def __init__(self, smoothing: float = 0.15):
         self.smoothing = smoothing

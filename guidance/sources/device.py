@@ -1,4 +1,4 @@
-"""Riktig Guidance via DJI:s SDK-DLL."""
+"""The real Guidance, through DJI's SDK DLL."""
 from __future__ import annotations
 
 import ctypes as C
@@ -6,6 +6,7 @@ import time
 
 from .. import sdk
 from ..events import DIR_NAMES, Event, parse_image_pointer, parse_struct
+from ..i18n import tr
 from .base import Source, SubscriptionConfig
 
 DEVICE_TYPES = {0: "Guidance", 1: "Guidance Lite"}
@@ -25,16 +26,16 @@ class SdkSource(Source):
     def open(self) -> dict:
         lib = sdk.find_libusb0()
         if lib:
-            self.log(f"libusb0.dll hittad: {lib}")
+            self.log(tr("Found libusb0.dll: {path}", path=lib))
         else:
-            self.log("VARNING: libusb0.dll hittades inte. Installera libusb-win32-drivrutinen för Guidance (se README).")
+            self.log(tr("WARNING: libusb0.dll not found. Install the libusb-win32 driver for Guidance (see README)."))
         self.sdk = sdk.GuidanceSDK()
-        self.log("DJI_guidance.dll laddad. Väntar på att Guidance ska bli redo (upp till ~20 s)...")
+        self.log(tr("DJI_guidance.dll loaded. Waiting for Guidance to get ready (up to ~20 s)..."))
         self.sdk.reset_config()
         try:
             self.sdk.init_transfer()
         except Exception:
-            self.sdk.release_transfer()  # som DJI:s exempel gör vid fel
+            self.sdk.release_transfer()  # as DJI's example does on error
             raise
         self.inited = True
         self.log("init_transfer OK")
@@ -45,7 +46,7 @@ class SdkSource(Source):
         self.sdk.set_event_handler(self._callback)
         return {
             "source": self.name,
-            "device_type": DEVICE_TYPES.get(dt, f"okänd ({dt})"),
+            "device_type": DEVICE_TYPES.get(dt, tr("unknown ({value})", value=dt)),
             "width": self.width,
             "height": self.height,
             "online": online,
@@ -65,12 +66,12 @@ class SdkSource(Source):
                 ev = parse_struct(etype, C.string_at(ptr, n))
             else:
                 n = dlen if 0 < dlen <= 65536 else 64
-                ev = Event(kind=f"okänd_{etype}", t_host=time.time(), raw=C.string_at(ptr, n))
+                ev = Event(kind=f"unknown_{etype}", t_host=time.time(), raw=C.string_at(ptr, n))
                 self.unknown_events += 1
             if ev is not None:
                 self.sink(ev)
-        except Exception as e:  # får aldrig kasta tillbaka in i C
-            self.log(f"Fel i callback: {e!r}")
+        except Exception as e:  # must never raise back into C
+            self.log(tr("Error in callback: {error}", error=repr(e)))
         return 0
 
     def apply(self, cfg: SubscriptionConfig) -> list[str]:
@@ -82,24 +83,24 @@ class SdkSource(Source):
             self.started = False
         s.reset_config()
         if cfg.use_device_config:
-            warnings.append("Använder konfigurationen som är sparad i enheten (Guidance Assistant).")
+            warnings.append(tr("Using the configuration stored in the device (Guidance Assistant)."))
         else:
             for vbus in cfg.grey_left:
                 rc = s.select_greyscale_image(vbus, True)
                 if rc:
-                    warnings.append(f"Vänster gråskala {DIR_NAMES[vbus]}: {sdk.err_text(rc)}")
+                    warnings.append(tr("Left greyscale {direction}: {error}", direction=tr(DIR_NAMES[vbus]), error=sdk.err_text(rc)))
             for vbus in cfg.grey_right:
                 rc = s.select_greyscale_image(vbus, False)
                 if rc:
-                    warnings.append(f"Höger gråskala {DIR_NAMES[vbus]}: {sdk.err_text(rc)}")
+                    warnings.append(tr("Right greyscale {direction}: {error}", direction=tr(DIR_NAMES[vbus]), error=sdk.err_text(rc)))
             for vbus in cfg.depth:
                 rc = s.select_depth_image(vbus)
                 if rc:
-                    warnings.append(f"Djup {DIR_NAMES[vbus]}: {sdk.err_text(rc)}")
+                    warnings.append(tr("Depth {direction}: {error}", direction=tr(DIR_NAMES[vbus]), error=sdk.err_text(rc)))
             for vbus in cfg.disparity:
                 rc = s.select_disparity_image(vbus)
                 if rc:
-                    warnings.append(f"Disparitet {DIR_NAMES[vbus]}: {sdk.err_text(rc)}")
+                    warnings.append(tr("Disparity {direction}: {error}", direction=tr(DIR_NAMES[vbus]), error=sdk.err_text(rc)))
             if cfg.imu:
                 s.select_imu()
             if cfg.ultrasonic:
@@ -112,7 +113,7 @@ class SdkSource(Source):
                 s.select_motion()
             rc = s.set_image_frequency(cfg.freq)
             if rc:
-                warnings.append(f"Bildfrekvens: {sdk.err_text(rc)}")
+                warnings.append(tr("Image frequency: {error}", error=sdk.err_text(rc)))
         self.width, self.height = s.get_image_size()
         s.start_transfer()
         self.started = True
@@ -120,11 +121,11 @@ class SdkSource(Source):
 
     def set_exposure(self, vbus, auto, brightness, exposure_ms, step) -> str:
         rc = self.sdk.set_exposure(vbus, auto, brightness, exposure_ms, step)
-        return f"set_exposure_param({DIR_NAMES[vbus]}): {sdk.err_text(rc)}"
+        return f"set_exposure_param({tr(DIR_NAMES[vbus])}): {sdk.err_text(rc)}"
 
     def reset_exposure(self, vbus) -> str:
         rc = self.sdk.reset_exposure(vbus)
-        return f"Återställ exponering ({DIR_NAMES[vbus]}): {sdk.err_text(rc)}"
+        return tr("Reset exposure ({direction}): {error}", direction=tr(DIR_NAMES[vbus]), error=sdk.err_text(rc))
 
     def extra_info(self) -> dict:
         return self.sdk.extra_info() if self.sdk else {}
@@ -134,7 +135,7 @@ class SdkSource(Source):
             return
         if self.started:
             self.sdk.stop_transfer()
-            time.sleep(1.0)  # som i DJI:s exempel: invänta ack från enheten
+            time.sleep(1.0)  # as in DJI's example: wait for the device's ack
             self.started = False
         if self.inited:
             self.sdk.release_transfer()

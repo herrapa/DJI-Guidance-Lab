@@ -1,4 +1,4 @@
-"""3D-fliken: alla djupbilder projicerade till drönarens kroppsram."""
+"""The 3D tab: all depth images projected into the drone's body frame."""
 from __future__ import annotations
 
 import numpy as np
@@ -6,6 +6,7 @@ from PySide6 import QtGui, QtWidgets
 
 from .. import geometry
 from ..events import ImageFrame
+from ..i18n import tr
 from .depth_view import DepthView
 from .theme import DIR_COLOR, SERIES, SURFACE, muted_label
 
@@ -13,11 +14,11 @@ try:
     import pyqtgraph.opengl as gl
 
     HAVE_GL = True
-except Exception:  # PyOpenGL saknas eller ingen OpenGL-drivrutin
+except Exception:  # PyOpenGL missing or no OpenGL driver
     HAVE_GL = False
 
 COLOR_BY_DISTANCE, COLOR_BY_DIRECTION, COLOR_BY_GREY = range(3)
-BODY_TO_DISPLAY = np.array([1, -1, -1], np.float32)  # kroppsram har z nedåt, visningen z uppåt
+BODY_TO_DISPLAY = np.array([1, -1, -1], np.float32)  # body frame has z down, the view z up
 
 
 def _rgba(hex_color: str) -> np.ndarray:
@@ -33,7 +34,7 @@ class CloudView(QtWidgets.QWidget):
         lay.addLayout(self._build_toolbar())
         if not HAVE_GL:
             self.view = None
-            lay.addWidget(QtWidgets.QLabel("PyOpenGL saknas – 3D-vyn är avstängd."))
+            lay.addWidget(QtWidgets.QLabel(tr("PyOpenGL is missing – the 3D view is disabled.")))
             return
         self.view = gl.GLViewWidget()
         self.view.setBackgroundColor(SURFACE)
@@ -43,27 +44,27 @@ class CloudView(QtWidgets.QWidget):
         grid.setSpacing(1, 1)
         grid.setColor((80, 80, 80, 120))
         self.view.addItem(grid)
-        # kroppsaxlar i visningskoordinater: fram (blå), höger (orange), upp (grön)
+        # body axes in view coordinates: front (blue), right (orange), up (green)
         for vec, color in (((1.2, 0, 0), DIR_COLOR[1]), ((0, -1.2, 0), DIR_COLOR[2]), ((0, 0, 1.2), SERIES[2])):
             self.view.addItem(gl.GLLinePlotItem(pos=np.array([[0, 0, 0], vec], np.float32), color=tuple(_rgba(color)), width=3, antialias=True))
         self.scatter = gl.GLScatterPlotItem(pos=np.zeros((1, 3), np.float32), size=2.5, pxMode=True)
         self.view.addItem(self.scatter)
         lay.addWidget(self.view, 1)
-        lay.addWidget(muted_label("Kroppsram som på M100: blå = fram, orange = höger, grön = upp. Vänsterdrag roterar, hjul zoomar, mitten/ctrl-drag panorerar.", wrap=False))
+        lay.addWidget(muted_label(tr("Body frame as on the M100: blue = front, orange = right, green = up. Left-drag rotates, wheel zooms, middle/ctrl-drag pans."), wrap=False))
 
     def _build_toolbar(self) -> QtWidgets.QHBoxLayout:
         bar = QtWidgets.QHBoxLayout()
         self.color_mode = QtWidgets.QComboBox()
-        self.color_mode.addItems(["Avstånd", "Riktning", "Gråskala (om vald)"])
+        self.color_mode.addItems([tr("Distance"), tr("Direction"), tr("Greyscale (if selected)")])
         self.step = QtWidgets.QSpinBox()
         self.step.setRange(1, 8)
         self.step.setValue(2)
         self.size = QtWidgets.QDoubleSpinBox()
         self.size.setRange(1, 8)
         self.size.setValue(2.5)
-        self.freeze = QtWidgets.QCheckBox("Frys")
+        self.freeze = QtWidgets.QCheckBox(tr("Freeze"))
         self.count = muted_label("", wrap=False)
-        for label, widget in (("Färg:", self.color_mode), ("Gles:", self.step), ("Punktstorlek:", self.size)):
+        for label, widget in ((tr("Color:"), self.color_mode), (tr("Subsample:"), self.step), (tr("Point size:"), self.size)):
             bar.addWidget(QtWidgets.QLabel(label))
             bar.addWidget(widget)
         bar.addWidget(self.freeze)
@@ -81,11 +82,11 @@ class CloudView(QtWidgets.QWidget):
             points.append(pts)
             colors.append(self._colors(pts, vbus, frame, rows, cols, view))
         if not points:
-            self.count.setText("Inga djup- eller disparitetsbilder valda")
+            self.count.setText(tr("No depth or disparity images selected"))
             return
         pts = np.concatenate(points)
         self.scatter.setData(pos=pts * BODY_TO_DISPLAY, color=np.concatenate(colors), size=self.size.value())
-        self.count.setText(f"{len(pts):,} punkter".replace(",", " "))
+        self.count.setText(tr("{count} points", count=f"{len(pts):,}".replace(",", " ")))
 
     def _colors(self, pts, vbus, frame, rows, cols, view: DepthView) -> np.ndarray:
         mode = self.color_mode.currentIndex()

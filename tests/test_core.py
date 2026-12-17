@@ -1,4 +1,4 @@
-"""Tester för kärnan (ingen Qt, ingen hårdvara).
+"""Tests for the core (no Qt, no hardware).
 
     .venv\\Scripts\\python -m unittest discover -s tests -v
 """
@@ -26,7 +26,7 @@ class ParseStructTest(unittest.TestCase):
     def test_units_are_converted(self):
         us = parse_struct(sdk.E_ULTRASONIC, bytes(sdk.UltrasonicData(7, 100, (C.c_short * 5)(1500, -1, 0, 0, 0), (C.c_ushort * 5)(1, 0, 0, 0, 0))))
         self.assertAlmostEqual(us.dist_m[0], 1.5)
-        self.assertTrue(np.isnan(us.dist_m[1]))  # -1 = ogiltig
+        self.assertTrue(np.isnan(us.dist_m[1]))  # -1 = invalid
         self.assertEqual((us.frame_index, us.time_stamp), (7, 100))
         vel = parse_struct(sdk.E_VELOCITY, bytes(sdk.VelocityData(0, 0, 250, -500, 0)))
         np.testing.assert_allclose(vel.v, [0.25, -0.5, 0.0])
@@ -59,7 +59,7 @@ class GeometryTest(unittest.TestCase):
     def test_front_wall_lands_in_front_of_body(self):
         depth = np.full((240, 320), 2.0, np.float32)
         pts, _ = geometry.depth_to_points(depth, None, vbus=1, step=8)
-        np.testing.assert_allclose(pts[:, 0], 2.0, rtol=1e-6)  # fram = +x i kroppsramen
+        np.testing.assert_allclose(pts[:, 0], 2.0, rtol=1e-6)  # front = +x in the body frame
 
 
 class FilterTest(unittest.TestCase):
@@ -81,12 +81,12 @@ class FilterTest(unittest.TestCase):
 
     def test_speckles_are_removed(self):
         d = np.full((60, 80), 3.0, np.float32)
-        d[30, 40] = 12.0  # utliggare
+        d[30, 40] = 12.0  # outlier
         self.assertTrue(np.isnan(remove_speckles(d)[30, 40]))
         self.assertEqual(remove_speckles(d)[10, 10], 3.0)
 
     def test_cache_follows_frame_object_not_frame_index(self):
-        """Regression: enheten skickar frame_index 0 i varje bild, så cachen får inte nyckla på det."""
+        """Regression: the device sends frame_index 0 in every image, so the cache must not key on it."""
         f = DepthFilter()
         empty = np.full((20, 20), np.nan, np.float32)
         full = np.full((20, 20), 3.0, np.float32)

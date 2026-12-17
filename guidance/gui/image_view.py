@@ -1,4 +1,4 @@
-"""Bildfliken: ett rutnät med en ruta per bildström, och färglegenden för djup."""
+"""The images tab: a grid with one tile per image stream, and the depth color legend."""
 from __future__ import annotations
 
 import numpy as np
@@ -7,17 +7,18 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from .. import geometry
 from ..events import DIR_SHORT, STREAM_NAMES, ImageFrame
-from .depth_view import COLORMAPS, INVALID_RGB, DepthView, make_lut
+from ..i18n import tr
+from .depth_view import DEFAULT_COLORMAP, INVALID_RGB, DepthView, make_lut
 from .theme import BORDER, DIR_COLOR, TEXT_2, mono_font
 
 
 class ColorBar(QtWidgets.QWidget):
-    """Färglegend för djupbilderna: vänster = närmast, höger = längst bort, plus ogiltigt."""
+    """Color legend for depth images: left = nearest, right = farthest, plus invalid."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setMinimumHeight(46)
-        self.lut = make_lut(COLORMAPS[0])
+        self.lut = make_lut(DEFAULT_COLORMAP)
         self.dmin, self.dmax = 0.2, 10.0
 
     def set_scale(self, lut: np.ndarray, dmin: float, dmax: float) -> None:
@@ -29,7 +30,7 @@ class ColorBar(QtWidgets.QWidget):
         p.setRenderHint(QtGui.QPainter.Antialiasing)
         inv_w = 54
         x0, x1, y0, h = 4, self.width() - inv_w - 10, 4, 16
-        grad = np.ascontiguousarray(self.lut[::-1][None, :, :].repeat(h, axis=0))  # närmast till vänster
+        grad = np.ascontiguousarray(self.lut[::-1][None, :, :].repeat(h, axis=0))  # nearest on the left
         p.drawImage(QtCore.QRectF(x0, y0, x1 - x0, h), QtGui.QImage(grad.data, 256, h, 256 * 3, QtGui.QImage.Format_RGB888))
         p.setPen(QtGui.QColor(BORDER))
         p.drawRect(QtCore.QRectF(x0, y0, x1 - x0, h))
@@ -39,7 +40,7 @@ class ColorBar(QtWidgets.QWidget):
         font.setPointSize(8)
         p.setFont(font)
         p.setPen(QtGui.QColor(TEXT_2))
-        p.drawText(QtCore.QRectF(x1 + 8, y0 + h + 2, inv_w, 16), QtCore.Qt.AlignHCenter, "ogiltigt")
+        p.drawText(QtCore.QRectF(x1 + 8, y0 + h + 2, inv_w, 16), QtCore.Qt.AlignHCenter, tr("invalid"))
         span = self.dmax - self.dmin
         step = next((s for s in (0.1, 0.2, 0.5, 1, 2, 5, 10, 20) if span / s <= 6), 50)
         v = np.ceil(self.dmin / step) * step
@@ -52,7 +53,7 @@ class ColorBar(QtWidgets.QWidget):
 
 
 def _fixed_line_label(text: str = "") -> QtWidgets.QLabel:
-    """En enradig etikett vars textlängd inte påverkar layouten (annars hoppar rutorna vid hover)."""
+    """A one-line label whose text length does not affect layout (otherwise tiles jump on hover)."""
     label = QtWidgets.QLabel(text)
     label.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Fixed)
     label.setMinimumWidth(1)
@@ -61,12 +62,12 @@ def _fixed_line_label(text: str = "") -> QtWidgets.QLabel:
 
 
 class ImageTile(QtWidgets.QFrame):
-    """En bildström: gråskala, djup eller disparitet för en riktning, med avläsning under bilden."""
+    """One image stream: greyscale, depth or disparity for one direction, with a readout below."""
 
     def __init__(self, kind: str, vbus: int, parent=None):
         super().__init__(parent)
         self.kind, self.vbus = kind, vbus
-        self.values: np.ndarray | None = None  # intensitet, meter eller pixlar beroende på kind
+        self.values: np.ndarray | None = None  # intensity, meters or pixels depending on kind
         self.cali = geometry.DEFAULT_CALI
         self._hovering = False
         self._needs_autorange = True
@@ -75,7 +76,7 @@ class ImageTile(QtWidgets.QFrame):
         lay = QtWidgets.QVBoxLayout(self)
         lay.setContentsMargins(6, 6, 6, 6)
         lay.setSpacing(4)
-        lay.addWidget(_fixed_line_label(f"<span style='color:{DIR_COLOR[vbus]}'>●</span> <b>{DIR_SHORT[vbus]}</b> · {STREAM_NAMES[kind]}"))
+        lay.addWidget(_fixed_line_label(f"<span style='color:{DIR_COLOR[vbus]}'>●</span> <b>{tr(DIR_SHORT[vbus])}</b> · {tr(STREAM_NAMES[kind])}"))
         self.glw = pg.GraphicsLayoutWidget()
         self.glw.setMinimumSize(200, 150)
         self.vb = self.glw.addViewBox(lockAspect=True, invertY=True, enableMenu=False)
@@ -107,10 +108,10 @@ class ImageTile(QtWidgets.QFrame):
         if not self._hovering:
             self.readout.setText(self._summary_text())
 
-    # -- avläsning ---------------------------------------------------------
+    # -- readout -------------------------------------------------------------
     def _depth_text(self, value: float) -> str:
         if not (np.isfinite(value) and value > 0):
-            return "ogiltig"
+            return tr("invalid")
         if self.kind == "depth":
             return f"{value:.2f} m"
         _, _, f, b = self.cali
@@ -123,9 +124,9 @@ class ImageTile(QtWidgets.QFrame):
         h, w = v.shape
         center = v[h // 2 - 10 : h // 2 + 10, w // 2 - 10 : w // 2 + 10]
         if self.is_grey:
-            return f"medel: centrum {center.mean():.0f} · bild {v.mean():.0f}"
+            return tr("mean: center {center:.0f} · image {image:.0f}", center=center.mean(), image=v.mean())
         med = float(np.nanmedian(center)) if np.isfinite(center).any() else float("nan")
-        return f"centrum {self._depth_text(med)} · giltigt {np.isfinite(v).mean() * 100:.0f} %"
+        return tr("center {value} · valid {percent:.0f} %", value=self._depth_text(med), percent=np.isfinite(v).mean() * 100)
 
     def _on_mouse_moved(self, scene_pos) -> None:
         if self.values is None:
@@ -139,7 +140,7 @@ class ImageTile(QtWidgets.QFrame):
             return
         self._hovering = True
         v = self.values[y, x]
-        text = f"intensitet {int(v)}" if self.is_grey else self._depth_text(float(v))
+        text = tr("intensity {value}", value=int(v)) if self.is_grey else self._depth_text(float(v))
         self.readout.setText(f"({x:3d},{y:3d})  {text}")
 
     def leaveEvent(self, e):
@@ -149,9 +150,9 @@ class ImageTile(QtWidgets.QFrame):
 
 
 class ImageGrid(QtWidgets.QScrollArea):
-    """Rutnät med en ImageTile per ström. Byggs om när uppsättningen strömmar ändras."""
+    """Grid with one ImageTile per stream. Rebuilt when the set of streams changes."""
 
-    COLUMNS_FOR_COUNT = {1: 1, 2: 2, 3: 3, 4: 2, 5: 3, 6: 3}  # fler än 6 -> 4 kolumner
+    COLUMNS_FOR_COUNT = {1: 1, 2: 2, 3: 3, 4: 2, 5: 3, 6: 3}  # more than 6 -> 4 columns
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -161,7 +162,7 @@ class ImageGrid(QtWidgets.QScrollArea):
         self.grid.setSpacing(8)
         self.setWidget(inner)
         self.tiles: dict[tuple[str, int], ImageTile] = {}
-        self.placeholder = QtWidgets.QLabel("Inga bildströmmar ännu.\nAnslut en källa och välj bilder under Prenumeration.")
+        self.placeholder = QtWidgets.QLabel(tr("No image streams yet.\nConnect a source and choose images under Subscription."))
         self.placeholder.setAlignment(QtCore.Qt.AlignCenter)
         self.placeholder.setStyleSheet(f"color:{TEXT_2}; font-size: 14px;")
         self.grid.addWidget(self.placeholder, 0, 0)

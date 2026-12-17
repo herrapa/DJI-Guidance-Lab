@@ -1,21 +1,23 @@
-"""Brusfilter för djupbilder (bara för visning – inspelningar och rådata är ofiltrerade).
+"""Noise filters for depth images (display only – recordings and raw data stay unfiltered).
 
-Arbetar på djup i meter med NaN för ogiltiga pixlar. Bara numpy.
+Works on depth in meters with NaN for invalid pixels. numpy only.
 """
 from __future__ import annotations
 
 import numpy as np
 
+from .i18n import N_
+
 FILTER_MODES = [
-    "Av",
-    "Ta bort fläckar",
-    "Fläckar + median 3×3",
-    "Fläckar + median + tid",
+    N_("Off"),
+    N_("Remove speckles"),
+    N_("Speckles + median 3×3"),
+    N_("Speckles + median + temporal"),
 ]
 
 
 def box_sum(a: np.ndarray, r: int) -> np.ndarray:
-    """Summa över ett (2r+1)² fönster, samma form som a (nollutfyllt utanför)."""
+    """Sum over a (2r+1)² window, same shape as a (zero padded outside)."""
     k = 2 * r + 1
     p = np.pad(a, ((r + 1, r), (r + 1, r)))
     c = p.cumsum(0).cumsum(1)
@@ -23,7 +25,7 @@ def box_sum(a: np.ndarray, r: int) -> np.ndarray:
 
 
 def remove_speckles(d: np.ndarray, r: int = 2, min_frac: float = 0.4, rel_tol: float = 0.15) -> np.ndarray:
-    """Tar bort isolerade pixlar och pixlar som avviker kraftigt från grannarna."""
+    """Removes isolated pixels and pixels that differ strongly from their neighbours."""
     valid = np.isfinite(d)
     v = valid.astype(np.float32)
     z = np.where(valid, d, 0).astype(np.float32)
@@ -38,12 +40,12 @@ def remove_speckles(d: np.ndarray, r: int = 2, min_frac: float = 0.4, rel_tol: f
 
 
 def median3(d: np.ndarray, fill_min: int = 5) -> np.ndarray:
-    """Median över 3×3 av giltiga grannar. Fyller små hål där minst fill_min grannar är giltiga."""
+    """Median over the valid pixels of each 3×3 neighbourhood. Fills small holes where at least fill_min neighbours are valid."""
     h, w = d.shape
     p = np.pad(d, 1, constant_values=np.nan)
     stack = np.stack([p[y : y + h, x : x + w] for y in range(3) for x in range(3)])
     nvalid = np.isfinite(stack).sum(0)
-    s = np.sort(stack, axis=0)  # NaN hamnar sist
+    s = np.sort(stack, axis=0)  # NaN sorts last
     lo = np.take_along_axis(s, np.maximum(nvalid - 1, 0)[None] // 2, axis=0)[0]
     hi = np.take_along_axis(s, (nvalid // 2)[None].clip(max=8), axis=0)[0]
     med = np.where(nvalid % 2 == 1, lo, 0.5 * (lo + hi))
@@ -52,10 +54,10 @@ def median3(d: np.ndarray, fill_min: int = 5) -> np.ndarray:
 
 
 class DepthFilter:
-    """Håller tidsutjämningens tillstånd per ström och cachar resultatet per bildruta.
+    """Keeps temporal smoothing state per stream and caches the result per frame.
 
-    Cachen jämför själva bildrute-objektet (inte frame_index), eftersom enheten kan
-    skicka samma frame_index flera gånger, t.ex. 0 efter ett byte av prenumeration."""
+    The cache compares the frame object itself, not frame_index: the device
+    sends frame_index 0 in every image."""
 
     def __init__(self):
         self.mode = 1
@@ -69,7 +71,7 @@ class DepthFilter:
             self._cache.clear()
 
     def __call__(self, key, frame, d: np.ndarray) -> np.ndarray:
-        """frame: bildrute-objektet som d kommer från (används bara som identitet)."""
+        """frame: the frame object d comes from (only used for its identity)."""
         if self.mode == 0:
             return d
         hit = self._cache.get(key)
@@ -95,7 +97,7 @@ class DepthFilter:
         with np.errstate(invalid="ignore"):
             jump = both & (np.abs(d - prev) > rel_jump * prev)
         out = np.where(both & ~jump, alpha * d + (1 - alpha) * prev, d)
-        # håll kvar gamla värden några bildrutor där nya saknas
+        # keep old values for a few frames where new ones are missing
         age = np.where(new_ok, 0, np.minimum(age + 1, 127)).astype(np.int8)
         keep_old = ~new_ok & prev_ok & (age <= hold)
         out = np.where(keep_old, prev, out).astype(np.float32)

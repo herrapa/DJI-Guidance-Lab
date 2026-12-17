@@ -1,4 +1,4 @@
-"""Översiktsfliken: vy ovanifrån med hinderavstånd, ultraljud och höjd."""
+"""The overview tab: top-down view with obstacle distance, ultrasonic and height."""
 from __future__ import annotations
 
 import math
@@ -7,6 +7,7 @@ import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..events import DIR_SHORT
+from ..i18n import tr
 from ..telemetry import TelemetryState
 from .theme import BORDER, DIR_COLOR, STATUS_CRIT, SURFACE, SURFACE_2, TEXT, TEXT_2
 
@@ -14,9 +15,9 @@ NEAR_WARNING_M = 1.0
 
 
 class RadarWidget(QtWidgets.QWidget):
-    """Ovanifrån: fusionerat hinderavstånd som sektorer, ultraljud som bågar, höjd (ned) som stapel."""
+    """Top-down: fused obstacle distance as sectors, ultrasonic as arcs, height (down) as a bar."""
 
-    SCREEN_ANGLE = {1: -90, 2: 0, 3: 90, 4: 180}  # vbus -> skärmvinkel i grader; fram = upp
+    SCREEN_ANGLE = {1: -90, 2: 0, 3: 90, 4: 180}  # vbus -> screen angle in degrees; front = up
     BAR_AREA_W = 90
 
     def __init__(self, parent=None):
@@ -39,7 +40,7 @@ class RadarWidget(QtWidgets.QWidget):
         self.max_range = meters
         self.update()
 
-    # -- ritning -----------------------------------------------------------
+    # -- drawing -------------------------------------------------------------
     def paintEvent(self, e):
         p = QtGui.QPainter(self)
         p.setRenderHint(QtGui.QPainter.Antialiasing)
@@ -77,24 +78,25 @@ class RadarWidget(QtWidgets.QWidget):
     def _draw_direction(self, p, vbus, angle, cx, cy, radius, scale):
         d, u = float(self.obstacle[vbus]), float(self.ultra[vbus])
         color = QtGui.QColor(DIR_COLOR[vbus])
-        if np.isfinite(d) and d > 0:  # fyllt fält = fusionerat hinderavstånd
+        if np.isfinite(d) and d > 0:  # filled sector = fused obstacle distance
             rr = min(d, self.max_range) * scale
             fill = QtGui.QColor(color)
             fill.setAlpha(70)
             p.setBrush(fill)
             p.setPen(QtGui.QPen(color, 2))
             p.drawPie(QtCore.QRectF(cx - rr, cy - rr, 2 * rr, 2 * rr), int((-angle - 30) * 16), int(60 * 16))
-        if np.isfinite(u) and u > 0:  # streckad båge = ultraljud
+        if np.isfinite(u) and u > 0:  # dashed arc = ultrasonic
             ru = min(u, self.max_range) * scale
             p.setPen(QtGui.QPen(QtGui.QColor(TEXT), 2, QtCore.Qt.DashLine))
             p.setBrush(QtCore.Qt.NoBrush)
             p.drawArc(QtCore.QRectF(cx - ru, cy - ru, 2 * ru, 2 * ru), int((-angle - 20) * 16), int(40 * 16))
         near = np.isfinite(d) and d < NEAR_WARNING_M
-        lines = [f"{DIR_SHORT[vbus]}  {d:.2f} m" if np.isfinite(d) else f"{DIR_SHORT[vbus]}  –"]
+        name = tr(DIR_SHORT[vbus])
+        lines = [f"{name}  {d:.2f} m" if np.isfinite(d) else f"{name}  –"]
         if np.isfinite(u):
-            lines.append(f"UL {u:.2f} m")
+            lines.append(tr("US {value:.2f} m", value=u))
         if near:
-            lines.insert(0, "⚠ NÄRA")
+            lines.insert(0, tr("⚠ CLOSE"))
         a = math.radians(angle)
         lx, ly = cx + math.cos(a) * (radius + 18), cy + math.sin(a) * (radius + 18)
         self._set_font(p, 9, bold=near)
@@ -118,7 +120,7 @@ class RadarWidget(QtWidgets.QWidget):
         p.drawRect(QtCore.QRectF(x, top, bar_w, bottom - top))
         self._set_font(p, 9)
         p.setPen(QtGui.QColor(TEXT))
-        p.drawText(QtCore.QRectF(x - 30, 8, 90, 28), QtCore.Qt.AlignCenter, "Ned")
+        p.drawText(QtCore.QRectF(x - 30, 8, 90, 28), QtCore.Qt.AlignCenter, tr(DIR_SHORT[0]))
         obstacle, ultra = float(self.obstacle[0]), float(self.ultra[0])
         for value, color, width, alpha in ((obstacle, DIR_COLOR[0], bar_w, 110), (ultra, TEXT, 10, 255)):
             if np.isfinite(value) and value > 0:
@@ -128,7 +130,7 @@ class RadarWidget(QtWidgets.QWidget):
                 p.fillRect(QtCore.QRectF(x + (bar_w - width) / 2, top, width, height), c)
         lines = [f"{obstacle:.2f} m" if np.isfinite(obstacle) else "–"]
         if np.isfinite(ultra):
-            lines.append(f"UL {ultra:.2f}")
+            lines.append(tr("US {value:.2f}", value=ultra))
         p.drawText(QtCore.QRectF(x - 32, bottom + 2, 90, 36), QtCore.Qt.AlignHCenter | QtCore.Qt.AlignTop, "\n".join(lines))
 
     def _draw_info(self, p, w, h):
@@ -137,7 +139,7 @@ class RadarWidget(QtWidgets.QWidget):
             lines.append("roll {:6.1f}°  pitch {:6.1f}°  yaw {:6.1f}°".format(*self.att))
         if self.vel is not None:
             lines.append("v = ({:5.2f}, {:5.2f}, {:5.2f}) m/s".format(*self.vel))
-        lines.append("Fyllt fält = fusionerat hinderavstånd · streckad båge = ultraljud")
+        lines.append(tr("Filled sector = fused obstacle distance · dashed arc = ultrasonic"))
         self._set_font(p, 9)
         p.setPen(QtGui.QColor(TEXT_2))
         p.drawText(QtCore.QRectF(8, h - 58, w - self.BAR_AREA_W, 54), QtCore.Qt.AlignLeft | QtCore.Qt.AlignBottom, "\n".join(lines))

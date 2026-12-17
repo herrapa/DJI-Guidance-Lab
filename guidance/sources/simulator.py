@@ -1,4 +1,4 @@
-"""Simulator: ett syntetiskt rum renderat med strålföljning, med brus som liknar enhetens."""
+"""Simulator: a synthetic room rendered by ray casting, with noise similar to the device's."""
 from __future__ import annotations
 
 import ctypes as C
@@ -10,24 +10,25 @@ import numpy as np
 
 from .. import geometry, sdk
 from ..events import ImageFrame, parse_struct
+from ..i18n import N_, tr
 from .base import FREQ_HZ, Source
 
 
 class _Scene:
-    """Ett enkelt rum med en pelare och en klot som cirklar runt drönaren."""
+    """A simple room with a pillar and a ball circling the drone."""
 
     ROOM_MIN = np.array([-7.0, -5.0, -2.5], np.float32)
     ROOM_MAX = np.array([8.0, 6.0, 1.4], np.float32)  # golv 1.4 m under
     PILLAR = (2.6, -1.8, 0.35)
 
     def cast(self, o: np.ndarray, d: np.ndarray, t_now: float):
-        """o: (3,), d: (N,3) i kroppsram. Returnerar (t, material, träffpunkt)."""
+        """o: (3,), d: (N,3) in body frame. Returns (t, material, hit point)."""
         with np.errstate(divide="ignore", invalid="ignore"):
             tb = np.where(d > 0, (self.ROOM_MAX - o) / d, np.where(d < 0, (self.ROOM_MIN - o) / d, np.inf))
         axis = np.argmin(tb, axis=1)
         t = tb[np.arange(len(d)), axis]
-        mat = axis.astype(np.int8)  # 0: vägg x, 1: vägg y, 2: golv/tak
-        # pelare (vertikal cylinder)
+        mat = axis.astype(np.int8)  # 0: wall x, 1: wall y, 2: floor/ceiling
+        # pillar (vertical cylinder)
         px, py, pr = self.PILLAR
         dx, dy = d[:, 0], d[:, 1]
         ox, oy = o[0] - px, o[1] - py
@@ -40,7 +41,7 @@ class _Scene:
         hit = (disc > 0) & (tc > 0) & (tc < t)
         t = np.where(hit, tc, t)
         mat = np.where(hit, 3, mat)
-        # klot
+        # ball
         ang = 0.35 * t_now
         cen = np.array([3.2 * math.cos(ang), 3.2 * math.sin(ang), 0.3 * math.sin(1.3 * t_now)], np.float32)
         r = 0.7
@@ -67,7 +68,7 @@ class _Scene:
 
 
 class SimSource(Source):
-    name = "Simulator"
+    name = N_("Simulator")
 
     def __init__(self, sink, log):
         super().__init__(sink, log)
@@ -82,15 +83,15 @@ class SimSource(Source):
         self.frame = 0
 
     def open(self) -> dict:
-        self.log("Simulator startad – syntetiskt rum med pelare och ett cirklande klot.")
-        return {"source": self.name, "device_type": "Simulerad Guidance", "width": self.width, "height": self.height, "online": [1] * 5, "cali": self.cali}
+        self.log(tr("Simulator started – synthetic room with a pillar and a circling ball."))
+        return {"source": tr(self.name), "device_type": tr("Simulated Guidance"), "width": self.width, "height": self.height, "online": [1] * 5, "cali": self.cali}
 
     def apply(self, cfg):
         self.cfg = cfg
         if not self._thread:
             self._thread = threading.Thread(target=self._run, daemon=True, name="sim")
             self._thread.start()
-        return ["Simulatorn ignorerar enhetens sparade konfiguration."] if cfg.use_device_config else []
+        return [tr("The simulator ignores the configuration stored in the device.")] if cfg.use_device_config else []
 
     def _render(self, vbus, t_now, right=False):
         d = self.rays[vbus]
@@ -131,7 +132,7 @@ class SimSource(Source):
             zz[(zz > 20) | (zz < 0.2)] = 0
             noise = self.rng.normal(0, 0.002, zz.shape) * zz * zz
             zn = np.where(zz > 0, zz + noise, 0)
-            # som den riktiga enheten: ingen matchning i vänsterkanten, hål och utliggare
+            # like the real device: no matches along the left edge, holes and outliers
             zn[:, :64] = 0
             zn[self.rng.random(zn.shape) < 0.25] = 0
             spk = self.rng.random(zn.shape) < 0.04
@@ -187,7 +188,7 @@ class SimSource(Source):
             self.sink(parse_struct(sdk.E_MOTION, bytes(m)))
 
     def set_exposure(self, vbus, auto, brightness, exposure_ms, step):
-        return "Simulator: exponering ignoreras"
+        return tr("Simulator: exposure ignored")
 
     def close(self):
         self._stop.set()

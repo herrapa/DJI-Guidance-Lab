@@ -1,4 +1,4 @@
-"""Händelser (data från Guidance) i Python-form, oberoende av källa."""
+"""Events (data from Guidance) as Python objects, independent of the source."""
 from __future__ import annotations
 
 import ctypes as C
@@ -9,28 +9,31 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import geometry, sdk
+from .i18n import N_
 
-# Index = e_vbus_index-värdet (det SDK:t använder som index i arrayerna)
+# Keys are e_vbus_index values (the SDK uses them as indices into its arrays).
+# DIR_KEY is for file names and data; DIR_NAMES/DIR_SHORT are UI text (translate with tr()).
+DIR_KEY = {0: "down", 1: "front", 2: "right", 3: "rear", 4: "left"}
 DIR_NAMES = {
-    0: "Ned (VBUS5)",
-    1: "Fram (VBUS1)",
-    2: "Höger (VBUS2)",
-    3: "Bak (VBUS3)",
-    4: "Vänster (VBUS4)",
+    0: N_("Down (VBUS5)"),
+    1: N_("Front (VBUS1)"),
+    2: N_("Right (VBUS2)"),
+    3: N_("Rear (VBUS3)"),
+    4: N_("Left (VBUS4)"),
 }
-DIR_SHORT = {0: "Ned", 1: "Fram", 2: "Höger", 3: "Bak", 4: "Vänster"}
-DIR_ORDER = [1, 2, 3, 4, 0]  # visningsordning
+DIR_SHORT = {0: N_("Down"), 1: N_("Front"), 2: N_("Right"), 3: N_("Rear"), 4: N_("Left")}
+DIR_ORDER = [1, 2, 3, 4, 0]  # display order
 
 STREAM_KINDS = ["grey_left", "grey_right", "depth", "disparity"]
-STREAM_NAMES = {"grey_left": "Vänster gråskala", "grey_right": "Höger gråskala", "depth": "Djup", "disparity": "Disparitet"}
+STREAM_NAMES = {"grey_left": N_("Left greyscale"), "grey_right": N_("Right greyscale"), "depth": N_("Depth"), "disparity": N_("Disparity")}
 
 KIND_NAMES = {
-    "image": "Bilder",
-    "imu": "IMU",
-    "ultrasonic": "Ultraljud",
-    "velocity": "Hastighet",
-    "obstacle": "Hinderavstånd",
-    "motion": "Rörelse (motion)",
+    "image": N_("Images"),
+    "imu": N_("IMU"),
+    "ultrasonic": N_("Ultrasonic"),
+    "velocity": N_("Velocity"),
+    "obstacle": N_("Obstacle distance"),
+    "motion": N_("Motion"),
 }
 
 
@@ -38,23 +41,23 @@ KIND_NAMES = {
 class Event:
     kind: str = ""
     frame_index: int = 0
-    time_stamp: int = 0  # ms, enhetens klocka
-    t_host: float = 0.0  # time.time() när den togs emot
-    raw: bytes = b""  # strukturen som den kom från SDK:t
+    time_stamp: int = 0  # ms, device clock
+    t_host: float = 0.0  # time.time() when received
+    raw: bytes = b""  # the C struct as delivered by the SDK
 
 
 @dataclass
 class ImageFrame(Event):
     width: int = 320
     height: int = 240
-    # dict[vbus] -> array; grå = uint8 (H,W), djup/disparitet = int16 (H,W) i fixpunkt
+    # dict[vbus] -> array; grey = uint8 (H,W), depth/disparity = int16 (H,W) fixed point
     grey_left: dict = field(default_factory=dict)
     grey_right: dict = field(default_factory=dict)
     depth: dict = field(default_factory=dict)  # meter * 128
-    disparity: dict = field(default_factory=dict)  # pixlar * 16
+    disparity: dict = field(default_factory=dict)  # pixels * 16
 
     def streams(self):
-        """(kind, vbus, array) för alla bildströmmar, i visningsordning."""
+        """(kind, vbus, array) for every image stream, in display order."""
         for vbus in DIR_ORDER:
             for kind in STREAM_KINDS:
                 arr = getattr(self, kind).get(vbus)
@@ -62,13 +65,13 @@ class ImageFrame(Event):
                     yield kind, vbus, arr
 
     def depth_sources(self):
-        """(kind, vbus) som ger djup: djupbilder, plus disparitet där djup saknas för riktningen."""
+        """(kind, vbus) pairs that yield depth: depth images, plus disparity where a direction has no depth image."""
         out = [("depth", v) for v in self.depth]
         out += [("disparity", v) for v in self.disparity if v not in self.depth]
         return out
 
     def depth_of(self, kind: str, vbus: int, cali_list) -> np.ndarray:
-        """Djup i meter (NaN = ogiltig) för en djup- eller disparitetsström."""
+        """Depth in meters (NaN = invalid) for a depth or disparity stream."""
         if kind == "depth":
             return depth_m(self.depth[vbus])
         return geometry.disparity_to_depth(disparity_px(self.disparity[vbus]), geometry.cali_for(cali_list, vbus))
@@ -82,13 +85,13 @@ class Imu(Event):
 
 @dataclass
 class Ultrasonic(Event):
-    dist_m: np.ndarray = None  # NaN = ogiltig
+    dist_m: np.ndarray = None  # NaN = invalid
     reliability: np.ndarray = None
 
 
 @dataclass
 class Velocity(Event):
-    v: np.ndarray = None  # m/s i kroppsram
+    v: np.ndarray = None  # m/s in body frame
 
 
 @dataclass
@@ -110,14 +113,14 @@ class Motion(Event):
 
 
 def depth_m(raw: np.ndarray) -> np.ndarray:
-    """SDK:ts djup (int16, meter·128) -> meter, NaN där ogiltigt."""
+    """SDK depth (int16, meters·128) -> meters, NaN where invalid."""
     d = raw.astype(np.float32) / 128.0
     d[raw <= 0] = np.nan
     return d
 
 
 def disparity_px(raw: np.ndarray) -> np.ndarray:
-    """SDK:ts disparitet (int16, pixlar·16) -> pixlar, NaN där ogiltigt."""
+    """SDK disparity (int16, pixels·16) -> pixels, NaN where invalid."""
     d = raw.astype(np.float32) / 16.0
     d[raw <= 0] = np.nan
     return d
@@ -134,7 +137,7 @@ def quat_to_euler_deg(q) -> tuple[float, float, float]:
     return math.degrees(roll), math.degrees(pitch), math.degrees(yaw)
 
 
-# --- Parsning av råa strukturer (samma kod för SDK, simulator och uppspelning) ---
+# --- Parsing raw structs (same code for SDK, simulator and playback) ---------
 
 
 def parse_struct(event_type: int, raw: bytes, t_host: float | None = None) -> Event | None:
@@ -175,7 +178,7 @@ def parse_struct(event_type: int, raw: bytes, t_host: float | None = None) -> Ev
 
 
 def parse_image_pointer(ptr: int, data_len: int, width: int, height: int) -> ImageFrame:
-    """Läser image_data-strukturen från SDK:ts minne och kopierar ut bilderna."""
+    """Reads the image_data struct from SDK memory and copies the images out."""
     t_host = time.time()
     s = sdk.ImageData.from_address(ptr)
     raw = C.string_at(ptr, C.sizeof(sdk.ImageData))

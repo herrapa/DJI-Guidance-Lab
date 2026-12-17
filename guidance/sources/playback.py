@@ -1,15 +1,16 @@
-"""Uppspelning av en .grec-inspelning i originaltakt (eller snabbare/långsammare)."""
+"""Playback of a .grec recording at its original pace (or faster/slower)."""
 from __future__ import annotations
 
 import threading
 import time
 
+from ..i18n import tr
 from ..recording import read_recording
 from .base import Source
 
 
 class PlaybackSource(Source):
-    name = "Uppspelning"
+    name = "Playback"
 
     def __init__(self, sink, log, path, speed=1.0, loop=True):
         super().__init__(sink, log)
@@ -25,15 +26,15 @@ class PlaybackSource(Source):
         info, gen = read_recording(self.path)
         gen.close()
         self.info = dict(info)
-        self.info["source"] = f"Uppspelning: {self.path}"
-        self.log(f"Öppnade inspelning {self.path}")
+        self.info["source"] = tr("Playback: {path}", path=self.path)
+        self.log(tr("Opened recording {path}", path=self.path))
         return self.info
 
     def apply(self, cfg):
         if not self._thread:
             self._thread = threading.Thread(target=self._run, daemon=True, name="playback")
             self._thread.start()
-        return ["Uppspelning visar det som spelades in; prenumerationsvalen påverkar inte."]
+        return [tr("Playback shows what was recorded; the subscription settings have no effect.")]
 
     def _run(self):
         while not self._stop.is_set():
@@ -55,7 +56,7 @@ class PlaybackSource(Source):
                 ev.t_host = time.time()
                 self.sink(ev)
                 n += 1
-            self.log(f"Uppspelning: slut på filen ({n} poster)" + (", börjar om" if self.loop else ""))
+            self.log(tr("Playback: end of file ({count} records), restarting", count=n) if self.loop else tr("Playback: end of file ({count} records)", count=n))
             if not self.loop or n == 0:
                 return
 

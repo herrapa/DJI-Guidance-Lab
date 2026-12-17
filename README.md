@@ -1,43 +1,47 @@
 # Guidance Lab
 
-Läser ut all data som DJI Guidance skickar över USB och visar den i ett GUI:
-gråskalebilder (vänster/höger), djup- och disparitetsbilder från alla fem
-sensorerna, ultraljud, fusionerat hinderavstånd, hastighet, IMU (acceleration +
-attityd) och "motion" (global position och hastighet), plus ett 3D-punktmoln.
+Reads out all data that a DJI Guidance sends over USB and shows it in a GUI:
+greyscale images (left/right), depth and disparity images from all five
+sensors, ultrasonic range, fused obstacle distance, velocity, IMU
+(acceleration + attitude) and "motion" (global position and velocity), plus a
+3D point cloud.
 
-Byggt i **Python 3.9 + PySide6 (Qt) + pyqtgraph + numpy**. Kommunikationen sker via DJI:s officiella
-SDK-DLL ([dji-sdk/Guidance-SDK](https://github.com/dji-sdk/Guidance-SDK), `lib/2010/x64/DJI_guidance.dll`),
-som anropas med `ctypes`. 2013-versionen av DLL:en kräver Visual Studios debug-runtime och fungerar inte.
+Built with **Python 3.9 + PySide6 (Qt) + pyqtgraph + numpy**. It talks to the
+device through DJI's official SDK DLL
+([dji-sdk/Guidance-SDK](https://github.com/dji-sdk/Guidance-SDK), `lib/2010/x64/DJI_guidance.dll`)
+using `ctypes`. The 2013 build of the DLL needs Visual Studio's debug runtime and does not work.
 
-## 1. Drivrutin (en gång)
+The UI is in English by default and can be switched to Swedish (see [Languages](#languages)).
 
-Guidance syns i Windows som `USB\VID_FFF0&PID_D009`, men saknar drivrutin.
-SDK-DLL:en pratar med enheten via **libusb-win32** (`libusb0.dll` / `libusb0.sys`), så den
-drivrutinen ska bindas till enheten:
+## 1. Driver (once)
 
-1. Ladda ner **Zadig** från <https://zadig.akeo.ie/> och starta den (den ber om administratörsrättigheter).
-2. *Options → List All Devices*, välj enheten med USB ID `FFF0 D009`.
-3. Välj drivrutinen **libusb-win32** (inte WinUSB) och klicka *Install Driver* (eller *Replace Driver*).
-4. Kontrollera att `C:\Windows\System32\libusb0.dll` finns efteråt.
+Guidance shows up in Windows as `USB\VID_FFF0&PID_D009` without a driver.
+The SDK DLL talks to the device through **libusb-win32** (`libusb0.dll` / `libusb0.sys`),
+so that driver has to be bound to the device:
 
-Alternativ: DJI:s *Guidance Assistant* installerar en egen drivrutin av samma typ.
+1. Download **Zadig** from <https://zadig.akeo.ie/> and run it (it asks for administrator rights).
+2. *Options → List All Devices*, pick the device with USB ID `FFF0 D009`.
+3. Choose the **libusb-win32** driver (not WinUSB) and click *Install Driver* (or *Replace Driver*).
+4. Check that `C:\Windows\System32\libusb0.dll` exists afterwards.
 
-Guidance-kärnan behöver extern matning (den tar inte ström från USB). Det tar
-några sekunder efter strömpåslag innan den svarar; `init_transfer` väntar upp till 20 s.
+Alternatively, DJI's *Guidance Assistant* installs a driver of the same kind.
 
-## 2. Starta
+The Guidance Core needs external power (USB does not power it). It takes a few
+seconds after power-on before it responds; `init_transfer` waits up to 20 s.
+
+## 2. Run
 
 ```powershell
 .venv\Scripts\python guidance_lab.py
 ```
 
-Simulatorn går att köra utan hårdvara:
+The simulator runs without hardware:
 
 ```powershell
 .venv\Scripts\python guidance_lab.py --sim
 ```
 
-### Ny maskin
+### New machine
 
 ```powershell
 python -m venv .venv
@@ -45,76 +49,99 @@ python -m venv .venv
 .venv\Scripts\python tools\fetch_sdk.py
 ```
 
-DJI:s repo saknar licensfil, så `DJI_guidance.dll` och `DJI_guidance.h` ligger inte i Git.
-`tools/fetch_sdk.py` hämtar dem till `vendor/` från en fast commit och kontrollerar SHA-256.
+DJI's repository has no license file, so `DJI_guidance.dll` and `DJI_guidance.h` are not in Git.
+`tools/fetch_sdk.py` downloads them into `vendor/` from a pinned commit and checks their SHA-256.
 
-## 3. Användning
+## 3. Usage
 
-- **Källa**: *Guidance (USB)*, *Simulator* eller *Uppspelning* av en tidigare inspelning (`.grec`).
-- **Prenumeration**: kryssa i vilka bildströmmar du vill ha per riktning och klicka *Tillämpa*.
-  USB-bandbredden räcker inte till allt. Djup/disparitet går bara för två riktningar åt gången,
-  och med många bilder bör frekvensen sänkas (5/10/20 Hz). SDK-felkoder visas i loggen.
-  *Använd konfigurationen sparad i enheten* låter Guidance Assistant-inställningarna styra.
-- **Flikar**
-  - *Bilder*: en ruta per ström. Håll musen över en ruta för att läsa djup (m), disparitet (px och m) eller intensitet i pixeln.
-  - *Översikt*: vy ovanifrån med hinderavstånd per riktning (fyllda sektorer), ultraljud (streckade bågar) och höjd (stapel).
-  - *Grafer*: tidsserier med hover-avläsning.
-  - *3D-moln*: alla djupbilder projicerade till drönarens kroppsram med kalibreringen från enheten.
-  - *Rådata*: antal, frekvens, frame index och tidsstämpel per datatyp, samt avkodade fält och hexdump av de råa C-strukturerna.
-  - *Logg*: SDK-anrop, varningar och fel.
-- **Exponering**: auto (AEC med målljusstyrka) eller konstant exponeringstid per sensor.
-- **Spela in**: allt som kommer in sparas i `recordings/*.grec` och kan spelas upp i 0,25–4× hastighet.
-  `tools\analyze_recording.py` sammanfattar inspelningar (frekvenser, luckor, giltigt djup, mättade kameror m.m.).
-- **Ögonblicksbild**: sparar PNG, djup som `.npy` (meter, float32), punktmoln `.ply` och telemetri `.json` i `captures/`.
-- **Läs extra info**: anropar exporterade men odokumenterade funktioner (serienummer, firmwareversioner).
+- **Source**: *Guidance (USB)*, *Simulator* or *Playback* of an earlier recording (`.grec`).
+- **Subscription**: tick the image streams you want per direction and click *Apply*.
+  USB bandwidth is limited. Depth/disparity only works for two directions at a time,
+  and with many images the frequency should be lowered (5/10/20 Hz). SDK error codes appear in the log.
+  *Use the configuration stored in the device* lets the Guidance Assistant settings decide.
+- **Tabs**
+  - *Images*: one tile per stream. Hover over a tile to read depth (m), disparity (px and m) or intensity at that pixel.
+  - *Overview*: top-down view with obstacle distance per direction (filled sectors), ultrasonic (dashed arcs) and height (bar).
+  - *Plots*: time series with hover readout.
+  - *3D cloud*: all depth images projected into the drone's body frame using the device's calibration.
+  - *Raw data*: count, rate, frame index and time stamp per data type, plus decoded fields and a hex dump of the raw C structs.
+  - *Log*: SDK calls, warnings and errors.
+- **Display**: depth color map (turbo/jet/…), automatic or fixed distance range with a color legend,
+  and a depth noise filter (speckle removal, 3×3 median, temporal smoothing). The filter only affects the display.
+- **Exposure**: auto (AEC with a target brightness) or constant exposure time per sensor.
+- **Record**: everything that arrives is saved to `recordings/*.grec` and can be played back at 0.25–4× speed.
+  `tools\analyze_recording.py` summarizes recordings (rates, gaps, valid depth, saturated cameras etc.).
+- **Snapshot**: saves PNG, depth as `.npy` (meters, float32), a `.ply` point cloud and `.json` telemetry in `captures/`.
+- **Read extra info**: calls exported but undocumented functions (serial number, firmware versions).
 
-## Enheter och format
+## Units and formats
 
-| Data | Format från SDK | Visas som |
+| Data | Format from the SDK | Shown as |
 |---|---|---|
-| Gråskala | uint8, 320×240 | 0–255 |
-| Djup | int16, meter × 128 | meter |
-| Disparitet | int16, pixlar × 16 | pixlar, och djup = f·b/d |
-| Ultraljud | int16 mm (−1 = ogiltig) + tillförlitlighet | meter |
-| Hinderavstånd | uint16 cm | meter |
-| Hastighet | int16 mm/s, kroppsram | m/s |
-| IMU | float m/s², kvaternion w,x,y,z | m/s², roll/pitch/yaw ° |
+| Greyscale | uint8, 320×240 | 0–255 |
+| Depth | int16, meters × 128 | meters |
+| Disparity | int16, pixels × 16 | pixels, and depth = f·b/d |
+| Ultrasonic | int16 mm (−1 = invalid) + reliability | meters |
+| Obstacle distance | uint16 cm | meters |
+| Velocity | int16 mm/s, body frame | m/s |
+| IMU | float m/s², quaternion w,x,y,z | m/s², roll/pitch/yaw ° |
 
-Riktningsindex följer `e_vbus_index`: 0 = ned (VBUS5), 1 = fram, 2 = höger, 3 = bak, 4 = vänster
-(monterat som på M100). I 3D-vyn är nedåtsensorns rotation kring vertikalaxeln en gissning.
+Direction indices follow `e_vbus_index`: 0 = down (VBUS5), 1 = front, 2 = right, 3 = rear, 4 = left
+(mounted as on the M100). In the 3D view the downward sensor's rotation about the vertical axis is a guess.
 
-Guidance skickar `frame_index` = 0 i varje bild; använd `time_stamp` (ms) för att ordna data i tid.
+Guidance sends `frame_index` = 0 in every image; use `time_stamp` (ms) to order data in time.
 
-## Struktur
+## Languages
 
-Kärnan (`guidance/`) har inget beroende av Qt; gränssnittet ligger i `guidance/gui/`.
+English is the default. Choose another language under *View → Language* (takes effect at the next
+start) or on the command line:
+
+```powershell
+.venv\Scripts\python guidance_lab.py --lang sv
+```
+
+All UI text goes through `guidance.i18n.tr()`, with the English text as the message id.
+Translations live in `guidance/locale/<code>.py`. To add a language:
+
+1. Copy `guidance/locale/sv.py` to e.g. `guidance/locale/de.py` and translate the values (keep `{placeholders}`).
+2. Add the language to `LANGUAGES` in `guidance/i18n.py`.
+3. Run the tests. `tests/test_i18n.py` fails if a string is missing, unused, or has mismatched placeholders.
+   `tools\i18n_messages.py --missing de` lists what is left.
+
+New UI text: wrap it in `tr("...")`, or `N_("...")` for module-level constants that are translated where shown.
+
+## Structure
+
+The core (`guidance/`) does not depend on Qt; the user interface lives in `guidance/gui/`.
 
 ```
-guidance_lab.py              start
+guidance_lab.py              entry point
 guidance/
-  sdk.py                     ctypes-bindning mot DJI_guidance.dll (MSVC-manglade namn)
-  events.py                  datatyper och avkodning av C-strukturerna
-  geometry.py                kameramontering, disparitet <-> djup, djup -> 3D
-  filters.py                 brusfilter för djup (bara visning)
-  telemetry.py               senaste värden och frekvens per händelsetyp
-  recording.py               .grec-formatet
-  sources/                   datakällor: device.py (SDK), simulator.py, playback.py
+  sdk.py                     ctypes binding for DJI_guidance.dll (MSVC-mangled names)
+  events.py                  data types and decoding of the C structs
+  geometry.py                camera mounting, disparity <-> depth, depth -> 3D
+  filters.py                 depth noise filters (display only)
+  telemetry.py               latest values and rate per event type
+  recording.py               the .grec format
+  i18n.py, locale/           translations
+  sources/                   data sources: device.py (SDK), simulator.py, playback.py
   gui/
-    main_window.py           huvudfönstret: kopplar ihop källa, arbetstråd, panel och flikar
-    control_panel.py         sidopanelen (enhet, prenumeration, visning, exponering)
-    image_view.py            bildfliken och färglegenden
-    depth_view.py            färgskalor, avståndsintervall, auto-intervall
-    overview.py  plots.py  cloud.py  raw_view.py     övriga flikar
-    snapshot.py              ögonblicksbilder
-    worker.py                arbetstråd för blockerande SDK-anrop
-    theme.py                 färger och stil
+    main_window.py           main window: ties together source, worker thread, panel and tabs
+    control_panel.py         side panel (device, subscription, display, exposure)
+    image_view.py            images tab and color legend
+    depth_view.py            color maps, distance range, auto range
+    overview.py  plots.py  cloud.py  raw_view.py     the other tabs
+    snapshot.py              snapshots
+    worker.py                worker thread for blocking SDK calls
+    theme.py                 colors and style
 tools/
-  fetch_sdk.py               hämtar DJI:s DLL och header till vendor/
-  analyze_recording.py       sammanfattar inspelningar
-tests/                       enhetstester för kärnan
+  fetch_sdk.py               downloads DJI's DLL and header into vendor/
+  analyze_recording.py       summarizes recordings
+  i18n_messages.py           lists translatable strings / missing translations
+tests/                       unit tests for the core and the translations
 ```
 
-### Tester
+### Tests
 
 ```powershell
 .venv\Scripts\python -m unittest discover -s tests -v

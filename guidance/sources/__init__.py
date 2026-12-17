@@ -1,7 +1,7 @@
-"""Datakällor: riktig Guidance (SDK), simulator och uppspelning.
+"""Data sources: the real Guidance (SDK), the simulator and playback.
 
-Alla källor levererar Event-objekt till en sink-funktion från en egen tråd.
-Blockerande anrop (open/apply/close) görs från GUI:ts arbetstråd.
+Every source delivers Event objects to a sink function from its own thread.
+Blocking calls (open/apply/close) are made from the GUI's worker thread.
 """
 from .base import FREQ_HZ, Source, SubscriptionConfig
 from .device import SdkSource

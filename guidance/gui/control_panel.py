@@ -1,17 +1,18 @@
-"""Sidopanelen: enhetsinfo, prenumeration, visning och exponering.
+"""The side panel: device info, subscription, display and exposure.
 
-Panelen äger sina kontroller och pratar med huvudfönstret via signaler,
-så huvudfönstret behöver inte känna till enskilda kryssrutor.
+The panel owns its controls and talks to the main window through signals,
+so the main window does not need to know about individual check boxes.
 """
 from __future__ import annotations
 
 from PySide6 import QtCore, QtWidgets
 
 from .. import sdk
-from ..events import DIR_NAMES, DIR_ORDER, DIR_SHORT, STREAM_KINDS
+from ..events import DIR_NAMES, DIR_ORDER, DIR_SHORT, KIND_NAMES, STREAM_KINDS
 from ..filters import FILTER_MODES, DepthFilter
+from ..i18n import N_, tr
 from ..sources import SubscriptionConfig
-from .depth_view import COLORMAPS, DepthView, make_lut
+from .depth_view import COLORMAPS, DEFAULT_COLORMAP, DepthView, make_lut
 from .image_view import ColorBar
 from .theme import DIR_COLOR, STATUS_CRIT, STATUS_GOOD, muted_label
 
@@ -22,31 +23,31 @@ class DeviceInfoBox(QtWidgets.QGroupBox):
     extra_info_requested = QtCore.Signal()
 
     def __init__(self, parent=None):
-        super().__init__("Enhet", parent)
+        super().__init__(tr("Device"), parent)
         lay = QtWidgets.QFormLayout(self)
         self.source = QtWidgets.QLabel("–")
         self.device_type = QtWidgets.QLabel("–")
         self.size = QtWidgets.QLabel("–")
-        lay.addRow("Källa:", self.source)
-        lay.addRow("Typ:", self.device_type)
-        lay.addRow("Bildstorlek:", self.size)
+        lay.addRow(tr("Source:"), self.source)
+        lay.addRow(tr("Type:"), self.device_type)
+        lay.addRow(tr("Image size:"), self.size)
         row = QtWidgets.QWidget()
         row_lay = QtWidgets.QHBoxLayout(row)
         row_lay.setContentsMargins(0, 0, 0, 0)
         self.online = {}
         for v in DIR_ORDER:
-            self.online[v] = QtWidgets.QLabel(f"{DIR_SHORT[v]}: –")
+            self.online[v] = QtWidgets.QLabel(f"{tr(DIR_SHORT[v])}: –")
             row_lay.addWidget(self.online[v])
-        lay.addRow("Sensorer:", row)
+        lay.addRow(tr("Sensors:"), row)
         self.cali = QtWidgets.QTableWidget(5, 4)
-        self.cali.setHorizontalHeaderLabels(["cu", "cv", "fokal [px]", "baslinje [m]"])
-        self.cali.setVerticalHeaderLabels([DIR_SHORT[v] for v in DIR_ORDER])
+        self.cali.setHorizontalHeaderLabels(["cu", "cv", tr("focal [px]"), tr("baseline [m]")])
+        self.cali.setVerticalHeaderLabels([tr(DIR_SHORT[v]) for v in DIR_ORDER])
         self.cali.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
         self.cali.horizontalHeader().setSectionResizeMode(QtWidgets.QHeaderView.Stretch)
         self.cali.setFixedHeight(175)
         lay.addRow(self.cali)
-        self.extra_button = QtWidgets.QPushButton("Läs extra info (odokumenterade anrop)")
-        self.extra_button.setToolTip("Serienummer, firmwareversioner m.m. via exporterade men odokumenterade SDK-funktioner")
+        self.extra_button = QtWidgets.QPushButton(tr("Read extra info (undocumented calls)"))
+        self.extra_button.setToolTip(tr("Serial number, firmware versions etc. through exported but undocumented SDK functions"))
         self.extra_button.clicked.connect(self.extra_info_requested)
         lay.addRow(self.extra_button)
 
@@ -58,11 +59,11 @@ class DeviceInfoBox(QtWidgets.QGroupBox):
         for v, label in self.online.items():
             status = online[v] if v < len(online) else None
             if status is None:
-                label.setText(f"{DIR_SHORT[v]}: –")
+                label.setText(f"{tr(DIR_SHORT[v])}: –")
                 continue
             color, mark = (STATUS_GOOD, "✔") if status else (STATUS_CRIT, "✖")
-            label.setText(f"<span style='color:{color}'>{mark}</span> {DIR_SHORT[v]}")
-            label.setToolTip("online" if status else "offline")
+            label.setText(f"<span style='color:{color}'>{mark}</span> {tr(DIR_SHORT[v])}")
+            label.setToolTip(tr("online") if status else tr("offline"))
         cali = info.get("cali") or []
         for row, v in enumerate(DIR_ORDER):
             values = cali[v] if v < len(cali) else [None] * 4
@@ -73,17 +74,18 @@ class DeviceInfoBox(QtWidgets.QGroupBox):
 class SubscriptionBox(QtWidgets.QGroupBox):
     apply_requested = QtCore.Signal()
 
-    TELEMETRY = [("imu", "IMU"), ("ultrasonic", "Ultraljud"), ("velocity", "Hastighet"), ("obstacle", "Hinderavstånd"), ("motion", "Rörelse (motion)")]
+    TELEMETRY = ["imu", "ultrasonic", "velocity", "obstacle", "motion"]  # labels from KIND_NAMES
+    HEADINGS = ["", N_("L grey"), N_("R grey"), N_("Depth"), N_("Disp.")]
 
     def __init__(self, parent=None):
-        super().__init__("Prenumeration", parent)
+        super().__init__(tr("Subscription"), parent)
         lay = QtWidgets.QVBoxLayout(self)
         grid = QtWidgets.QGridLayout()
-        for c, head in enumerate(["", "V grå", "H grå", "Djup", "Disp."]):
-            grid.addWidget(QtWidgets.QLabel(f"<b>{head}</b>"), 0, c, alignment=QtCore.Qt.AlignCenter)
+        for c, head in enumerate(self.HEADINGS):
+            grid.addWidget(QtWidgets.QLabel(f"<b>{tr(head) if head else ''}</b>"), 0, c, alignment=QtCore.Qt.AlignCenter)
         self.stream_boxes: dict[tuple[str, int], QtWidgets.QCheckBox] = {}
         for r, v in enumerate(DIR_ORDER, start=1):
-            grid.addWidget(QtWidgets.QLabel(f"<span style='color:{DIR_COLOR[v]}'>●</span> {DIR_NAMES[v]}"), r, 0)
+            grid.addWidget(QtWidgets.QLabel(f"<span style='color:{DIR_COLOR[v]}'>●</span> {tr(DIR_NAMES[v])}"), r, 0)
             for c, kind in enumerate(STREAM_KINDS, start=1):
                 box = QtWidgets.QCheckBox()
                 box.setChecked((kind, v) in DEFAULT_STREAMS)
@@ -94,20 +96,20 @@ class SubscriptionBox(QtWidgets.QGroupBox):
         self.freq = QtWidgets.QComboBox()
         self.freq.addItems(["5 Hz", "10 Hz", "20 Hz"])  # index = sdk.FREQ_*
         self.freq.setCurrentIndex(sdk.FREQ_10HZ)
-        form.addRow("Bildfrekvens:", self.freq)
+        form.addRow(tr("Image frequency:"), self.freq)
         lay.addLayout(form)
         tel = QtWidgets.QGridLayout()
         self.telemetry_boxes: dict[str, QtWidgets.QCheckBox] = {}
-        for i, (key, label) in enumerate(self.TELEMETRY):
-            box = QtWidgets.QCheckBox(label)
+        for i, key in enumerate(self.TELEMETRY):
+            box = QtWidgets.QCheckBox(tr(KIND_NAMES[key]))
             box.setChecked(True)
             self.telemetry_boxes[key] = box
             tel.addWidget(box, i // 3, i % 3)
         lay.addLayout(tel)
-        self.device_config = QtWidgets.QCheckBox("Använd konfigurationen sparad i enheten")
+        self.device_config = QtWidgets.QCheckBox(tr("Use the configuration stored in the device"))
         lay.addWidget(self.device_config)
-        lay.addWidget(muted_label("USB-bandbredden räcker inte till allt: djup/disparitet går för högst 2 riktningar, och fler bilder kräver lägre frekvens."))
-        self.apply_button = QtWidgets.QPushButton("Tillämpa")
+        lay.addWidget(muted_label(tr("USB bandwidth is limited: depth/disparity works for at most 2 directions, and more images need a lower frequency.")))
+        self.apply_button = QtWidgets.QPushButton(tr("Apply"))
         self.apply_button.clicked.connect(self.apply_requested)
         lay.addWidget(self.apply_button)
 
@@ -123,57 +125,58 @@ class SubscriptionBox(QtWidgets.QGroupBox):
         return cfg
 
     def select_streams(self, streams) -> None:
-        """Kryssar i exakt de (kind, vbus) som anges."""
+        """Checks exactly the given (kind, vbus) pairs."""
         streams = set(streams)
         for key, box in self.stream_boxes.items():
             box.setChecked(key in streams)
 
 
 class ViewBox(QtWidgets.QGroupBox):
-    """Visningsinställningar för djup (färgskala, intervall, brusfilter), översikt och grafer."""
+    """Display settings for depth (color map, range, noise filter), overview and plots."""
 
     changed = QtCore.Signal()
     radar_range_changed = QtCore.Signal(float)
     plot_window_changed = QtCore.Signal(float)
 
     def __init__(self, parent=None):
-        super().__init__("Visning", parent)
+        super().__init__(tr("Display"), parent)
         self.depth_filter = DepthFilter()
-        self.lut = make_lut(COLORMAPS[0])
+        self.lut = make_lut(DEFAULT_COLORMAP)
         lay = QtWidgets.QFormLayout(self)
         self.colormap = QtWidgets.QComboBox()
-        self.colormap.addItems(COLORMAPS)
-        self.colormap.currentTextChanged.connect(self._on_colormap)
-        lay.addRow("Färgskala djup:", self.colormap)
-        self.auto_range = QtWidgets.QCheckBox("Auto (2–98 %)")
-        self.auto_range.setToolTip("Följer 2:a–98:e percentilen av de giltiga djupvärdena")
+        for colormap_id, label in COLORMAPS:
+            self.colormap.addItem(tr(label), colormap_id)
+        self.colormap.currentIndexChanged.connect(lambda _i: self._on_colormap(self.colormap.currentData()))
+        lay.addRow(tr("Depth colors:"), self.colormap)
+        self.auto_range = QtWidgets.QCheckBox(tr("Auto (2–98 %)"))
+        self.auto_range.setToolTip(tr("Follows the 2nd–98th percentile of the valid depth values"))
         self.auto_range.setChecked(True)
         self.auto_range.toggled.connect(self._on_auto_toggled)
-        lay.addRow("Intervall:", self.auto_range)
+        lay.addRow(tr("Range:"), self.auto_range)
         self.dmin = self._meters_spin(0.0, 50.0, 0.2)
         self.dmax = self._meters_spin(0.5, 60.0, 10.0)
-        lay.addRow("Närmast:", self.dmin)
-        lay.addRow("Längst bort:", self.dmax)
+        lay.addRow(tr("Nearest:"), self.dmin)
+        lay.addRow(tr("Farthest:"), self.dmax)
         self.colorbar = ColorBar()
         lay.addRow(self.colorbar)
         self.filter_mode = QtWidgets.QComboBox()
-        self.filter_mode.addItems(FILTER_MODES)
+        self.filter_mode.addItems([tr(mode) for mode in FILTER_MODES])
         self.filter_mode.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.filter_mode.setMinimumContentsLength(14)
         self.filter_mode.setCurrentIndex(self.depth_filter.mode)
-        self.filter_mode.setToolTip("Gäller bara visning och 3D. Inspelningar och ögonblicksbilder sparar ofiltrerad data.")
+        self.filter_mode.setToolTip(tr("Only affects the display and 3D. Recordings and snapshots store unfiltered data."))
         self.filter_mode.currentIndexChanged.connect(self.depth_filter.set_mode)
-        lay.addRow("Brusfilter djup:", self.filter_mode)
+        lay.addRow(tr("Depth noise filter:"), self.filter_mode)
         self.radar_range = self._meters_spin(1.0, 30.0, 10.0)
         self.radar_range.valueChanged.connect(self.radar_range_changed)
-        lay.addRow("Räckvidd översikt:", self.radar_range)
+        lay.addRow(tr("Overview range:"), self.radar_range)
         self.plot_window = QtWidgets.QSpinBox()
         self.plot_window.setRange(5, 600)
         self.plot_window.setValue(30)
         self.plot_window.setSuffix(" s")
         self.plot_window.valueChanged.connect(lambda v: self.plot_window_changed.emit(float(v)))
-        lay.addRow("Graffönster:", self.plot_window)
-        lay.addRow(muted_label("Brusfiltret påverkar bara visningen. Inspelningar och ögonblicksbilder sparar rådata."))
+        lay.addRow(tr("Plot window:"), self.plot_window)
+        lay.addRow(muted_label(tr("The noise filter only affects the display. Recordings and snapshots store raw data.")))
         for spin in (self.dmin, self.dmax):
             spin.valueChanged.connect(self._on_range_edited)
         self._on_auto_toggled(True)
@@ -195,7 +198,7 @@ class ViewBox(QtWidgets.QGroupBox):
         return self.auto_range.isChecked()
 
     def set_range(self, dmin: float, dmax: float) -> None:
-        """Sätter intervallet programmatiskt (från auto-intervallet) utan att räknas som en användarändring."""
+        """Sets the range programmatically (from the auto range) without counting as a user edit."""
         for spin, value in ((self.dmin, dmin), (self.dmax, dmax)):
             spin.blockSignals(True)
             spin.setValue(round(value, 2))
@@ -206,8 +209,8 @@ class ViewBox(QtWidgets.QGroupBox):
         view = self.depth_view()
         self.colorbar.set_scale(view.lut, view.dmin, view.dmax)
 
-    def _on_colormap(self, name: str) -> None:
-        self.lut = make_lut(name)
+    def _on_colormap(self, colormap_id: str) -> None:
+        self.lut = make_lut(colormap_id)
         self._update_colorbar()
         self.changed.emit()
 
@@ -222,36 +225,36 @@ class ViewBox(QtWidgets.QGroupBox):
 
 
 class ExposureBox(QtWidgets.QGroupBox):
-    exposure_requested = QtCore.Signal(int, bool, int, float, float)  # vbus, auto, ljusstyrka, tid ms, steg
+    exposure_requested = QtCore.Signal(int, bool, int, float, float)  # vbus, auto, brightness, time ms, step
     reset_requested = QtCore.Signal(int)  # vbus
 
     def __init__(self, parent=None):
-        super().__init__("Exponering", parent)
+        super().__init__(tr("Exposure"), parent)
         lay = QtWidgets.QFormLayout(self)
         self.sensor = QtWidgets.QComboBox()
         for v in DIR_ORDER:
-            self.sensor.addItem(DIR_NAMES[v], v)
-        lay.addRow("Sensor:", self.sensor)
+            self.sensor.addItem(tr(DIR_NAMES[v]), v)
+        lay.addRow(tr("Sensor:"), self.sensor)
         self.mode = QtWidgets.QComboBox()
-        self.mode.addItems(["Auto (AEC)", "Konstant exponeringstid"])
-        lay.addRow("Läge:", self.mode)
+        self.mode.addItems([tr("Auto (AEC)"), tr("Constant exposure time")])
+        lay.addRow(tr("Mode:"), self.mode)
         self.brightness = QtWidgets.QSpinBox()
         self.brightness.setRange(50, 200)
         self.brightness.setValue(85)
-        lay.addRow("Målljusstyrka (AEC):", self.brightness)
+        lay.addRow(tr("Target brightness (AEC):"), self.brightness)
         self.exposure_ms = QtWidgets.QDoubleSpinBox()
         self.exposure_ms.setRange(0.1, 20.0)
         self.exposure_ms.setValue(7.68)
         self.exposure_ms.setSuffix(" ms")
-        lay.addRow("Exponeringstid:", self.exposure_ms)
+        lay.addRow(tr("Exposure time:"), self.exposure_ms)
         self.step = QtWidgets.QDoubleSpinBox()
         self.step.setRange(1, 50)
         self.step.setValue(10)
-        lay.addRow("AEC-steg:", self.step)
+        lay.addRow(tr("AEC step:"), self.step)
         buttons = QtWidgets.QHBoxLayout()
-        set_button = QtWidgets.QPushButton("Sätt")
+        set_button = QtWidgets.QPushButton(tr("Set"))
         set_button.clicked.connect(self._emit_set)
-        reset_button = QtWidgets.QPushButton("Standard")
+        reset_button = QtWidgets.QPushButton(tr("Default"))
         reset_button.clicked.connect(lambda: self.reset_requested.emit(self.sensor.currentData()))
         buttons.addWidget(set_button)
         buttons.addWidget(reset_button)
@@ -262,7 +265,7 @@ class ExposureBox(QtWidgets.QGroupBox):
 
 
 class ControlPanel(QtWidgets.QScrollArea):
-    """Sidopanelen. Grupperna nås som attribut: device, subscription, view, exposure."""
+    """The side panel. Its groups are attributes: device, subscription, view, exposure."""
 
     def __init__(self, parent=None):
         super().__init__(parent)

@@ -1,6 +1,6 @@
-"""Mörkt tema: färger, Qt-palett, stilmall och pyqtgraph-inställningar.
+"""Dark theme: colors, Qt palette, style sheet and pyqtgraph settings.
 
-Importera den här modulen innan några pyqtgraph-vyer skapas.
+Import this module before any pyqtgraph views are created.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ TEXT = "#efefef"
 TEXT_2 = "#9c9c9c"
 DISABLED = "#666666"
 
-# Kategoriska seriefärger i fast ordning (validerad palett för mörk bakgrund)
+# Categorical series colors in fixed order (palette validated for a dark background)
 SERIES = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"]
 DIR_COLOR = {1: SERIES[0], 2: SERIES[1], 3: SERIES[2], 4: SERIES[3], 0: SERIES[4]}  # per vbus
 XYZ_COLOR = SERIES[:3]
@@ -30,7 +30,7 @@ pg.setConfigOptions(imageAxisOrder="row-major", antialias=True, background=SURFA
 
 
 def muted_label(text: str, wrap: bool = True) -> QtWidgets.QLabel:
-    """Liten förklarande text i sekundär färg."""
+    """Small explanatory text in the secondary color."""
     label = QtWidgets.QLabel(text)
     label.setWordWrap(wrap)
     label.setStyleSheet(f"color:{TEXT_2}")
@@ -42,12 +42,12 @@ def mono_font() -> QtGui.QFont:
 
 
 def install_qt_message_filter() -> None:
-    """Släpper en ofarlig varning som annars kommer i mängder.
+    """Drops a harmless warning that would otherwise be printed in large numbers.
 
-    pyqtgraph 0.13.7 (sista versionen för Python 3.9) kopplar
-    QStyleHints.colorSchemeChanged med UniqueConnection till en vanlig
-    Python-funktion varje gång en vy skapas, vilket PySide6 ≥ 6.8 varnar för.
-    Alla andra Qt-meddelanden skrivs ut som vanligt.
+    pyqtgraph 0.13.7 (the last version for Python 3.9) connects
+    QStyleHints.colorSchemeChanged with UniqueConnection to a plain Python
+    function every time a view is created, which PySide6 >= 6.8 warns about.
+    All other Qt messages are printed as usual.
     """
     noise = "QObject::connect(QStyleHints, QStyleHints): unique connections require"
 

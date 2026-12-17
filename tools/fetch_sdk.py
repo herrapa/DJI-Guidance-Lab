@@ -1,8 +1,9 @@
-"""Hämtar DJI:s Guidance SDK-filer till vendor/.
+"""Downloads DJI's Guidance SDK files into vendor/.
 
-DJI:s repo (github.com/dji-sdk/Guidance-SDK) saknar licensfil, så filerna ligger
-inte i det här repot. Skriptet hämtar dem från en fast commit och kontrollerar
-SHA-256 så att det är exakt de filer koden är skriven mot.
+DJI's repository (github.com/dji-sdk/Guidance-SDK) has no license file, so
+the files are not part of this repository. This script downloads them from a
+pinned commit and checks SHA-256, so they are exactly the files the code was
+written against.
 
     .venv\\Scripts\\python tools\\fetch_sdk.py
 """
@@ -14,7 +15,7 @@ from pathlib import Path
 COMMIT = "9f666b4338ea37f7ce62dd1292d531918b37c18c"  # master, 2016-11-14
 BASE = f"https://raw.githubusercontent.com/dji-sdk/Guidance-SDK/{COMMIT}/"
 FILES = {
-    # målfil i vendor/: (sökväg i DJI:s repo, sha256)
+    # file in vendor/: (path in DJI's repository, sha256)
     "DJI_guidance.dll": ("lib/2010/x64/DJI_guidance.dll", "e4d5e5a73d01ec02c580b559071f65009e77d3ff6336b78b3e7db8a73393f400"),
     "DJI_guidance.h": ("include/DJI_guidance.h", "6985fa8fddef5920473e4945ea38302b2a87cf91484c5ea603ea13356bd9932f"),
 }
@@ -26,16 +27,16 @@ def main() -> int:
     for name, (src, sha) in FILES.items():
         dst = VENDOR / name
         if dst.exists() and (sha is None or hashlib.sha256(dst.read_bytes()).hexdigest() == sha):
-            print(f"{name}: finns redan")
+            print(f"{name}: already present")
             continue
-        print(f"Hämtar {src} ...")
+        print(f"Downloading {src} ...")
         with urllib.request.urlopen(BASE + src, timeout=60) as r:
             data = r.read()
         if sha and hashlib.sha256(data).hexdigest() != sha:
-            print(f"{name}: fel kontrollsumma, sparar inte", file=sys.stderr)
+            print(f"{name}: checksum mismatch, not saved", file=sys.stderr)
             return 1
         dst.write_bytes(data)
-        print(f"{name}: sparad ({len(data)} bytes)")
+        print(f"{name}: saved ({len(data)} bytes)")
     return 0
 
 

@@ -1,9 +1,9 @@
-"""ctypes-wrapper runt DJI:s officiella Guidance SDK (DJI_guidance.dll, VS2010 x64).
+"""ctypes binding for DJI's official Guidance SDK (DJI_guidance.dll, VS2010 x64).
 
-DLL:en är byggd som C++ utan extern "C", så funktionerna exporteras med
-MSVC-mangling (t.ex. ``?init_transfer@@YAHXZ``). Den laddar i sin tur
-``libusb0.dll`` (libusb-win32) dynamiskt, så enheten måste ha
-libusb-win32-drivrutinen installerad (t.ex. via Zadig).
+The DLL is built as C++ without extern "C", so its functions are exported
+with MSVC name mangling (e.g. ``?init_transfer@@YAHXZ``). It loads
+``libusb0.dll`` (libusb-win32) at runtime, so the device must be bound to
+the libusb-win32 driver (e.g. with Zadig).
 """
 from __future__ import annotations
 
@@ -11,9 +11,11 @@ import ctypes as C
 import os
 from pathlib import Path
 
+from .i18n import N_, tr
+
 CAMERA_PAIR_NUM = 5
 
-# --- Strukturer (speglar vendor/DJI_guidance.h) -----------------------------
+# --- Structs (mirror vendor/DJI_guidance.h) ---------------------------------
 
 
 class ImageData(C.Structure):
@@ -31,7 +33,7 @@ class UltrasonicData(C.Structure):
     _fields_ = [
         ("frame_index", C.c_uint),
         ("time_stamp", C.c_uint),
-        ("ultrasonic", C.c_short * CAMERA_PAIR_NUM),  # mm, -1 = ogiltig
+        ("ultrasonic", C.c_short * CAMERA_PAIR_NUM),  # mm, -1 = invalid
         ("reliability", C.c_ushort * CAMERA_PAIR_NUM),
     ]
 
@@ -109,7 +111,7 @@ class ExposureParam(C.Structure):
     ]
 
 
-# --- Konstanter ---------------------------------------------------------------
+# --- Constants ----------------------------------------------------------------
 
 E_IMAGE, E_IMU, E_ULTRASONIC, E_VELOCITY, E_OBSTACLE_DISTANCE, E_MOTION = range(6)
 
@@ -124,34 +126,37 @@ EVENT_STRUCTS = {
 FREQ_5HZ, FREQ_10HZ, FREQ_20HZ = 0, 1, 2
 
 ERRORS = {
-    -7: "e_timeout (timeout)",
-    -1: "e_libusb_io_err (USB-I/O-fel)",
-    0: "e_OK",
-    1: "e_load_libusb_err (kunde inte ladda libusb0.dll – är libusb-win32-drivrutinen installerad?)",
-    2: "e_sdk_not_inited (SDK ej initierat)",
-    3: "e_hardware_not_ready (Guidance-hårdvaran är inte redo)",
-    4: "e_disparity_not_allowed (djup/disparitet ej tillåtet för valet – max 2 riktningar?)",
-    5: "e_image_frequency_not_allowed (otillåten bildfrekvens)",
-    6: "e_config_not_ready (konfiguration ej redo)",
-    7: "e_online_flag_not_ready (online-flagga ej redo)",
-    8: "e_stereo_cali_not_ready (stereokalibrering ej redo)",
+    -7: ("e_timeout", N_("timeout")),
+    -1: ("e_libusb_io_err", N_("USB I/O error")),
+    0: ("e_OK", ""),
+    1: ("e_load_libusb_err", N_("could not load libusb0.dll – is the libusb-win32 driver installed?")),
+    2: ("e_sdk_not_inited", N_("SDK not initialized")),
+    3: ("e_hardware_not_ready", N_("Guidance hardware not ready")),
+    4: ("e_disparity_not_allowed", N_("depth/disparity not allowed for this selection – max 2 directions?")),
+    5: ("e_image_frequency_not_allowed", N_("image frequency not allowed")),
+    6: ("e_config_not_ready", N_("configuration not ready")),
+    7: ("e_online_flag_not_ready", N_("online flag not ready")),
+    8: ("e_stereo_cali_not_ready", N_("stereo calibration not ready")),
 }
 
 
 def err_text(code: int) -> str:
-    return ERRORS.get(code, f"okänd felkod {code}")
+    if code not in ERRORS:
+        return tr("unknown error code {code}", code=code)
+    name, description = ERRORS[code]
+    return f"{name} ({tr(description)})" if description else name
 
 
 class GuidanceError(RuntimeError):
     def __init__(self, func: str, code: int):
-        super().__init__(f"{func}() returnerade {code}: {err_text(code)}")
+        super().__init__(tr("{func}() returned {code}: {error}", func=func, code=code, error=err_text(code)))
         self.func = func
         self.code = code
 
 
 CALLBACK = C.CFUNCTYPE(C.c_int, C.c_int, C.c_int, C.c_void_p)
 
-# namn -> (mangled export, restype, argtypes)
+# name -> (mangled export, restype, argtypes)
 _FUNCS = {
     "reset_config": ("?reset_config@@YAHXZ", C.c_int, []),
     "init_transfer": ("?init_transfer@@YAHXZ", C.c_int, []),
@@ -174,7 +179,7 @@ _FUNCS = {
     "get_image_size": ("?get_image_size@@YAHPEAH0@Z", C.c_int, [C.POINTER(C.c_int), C.POINTER(C.c_int)]),
     "wait_for_board_ready": ("?wait_for_board_ready@@YAHXZ", C.c_int, []),
     "set_exposure_param": ("?set_exposure_param@@YAHPEAU_exposure_param@@@Z", C.c_int, [C.POINTER(ExposureParam)]),
-    # Odokumenterade men exporterade
+    # Undocumented but exported
     "is_board_ready": ("?is_board_ready@@YA_NXZ", C.c_bool, []),
     "is_libusb_connected": ("?is_libusb_connected@@YA_NXZ", C.c_bool, []),
     "get_serial_code": ("?get_serial_code@@YAHPEAD@Z", C.c_int, [C.c_char_p]),
@@ -186,7 +191,7 @@ VENDOR_DIR = Path(__file__).resolve().parent.parent / "vendor"
 
 
 def find_libusb0() -> str | None:
-    """Returnerar sökväg till libusb0.dll om den hittas där Windows letar."""
+    """Path to libusb0.dll if it is where Windows will look for it."""
     candidates = [VENDOR_DIR / "libusb0.dll", Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "libusb0.dll"]
     for c in candidates:
         if c.exists():
@@ -195,12 +200,12 @@ def find_libusb0() -> str | None:
 
 
 class GuidanceSDK:
-    """Tunn, typad åtkomst till DLL:ens funktioner."""
+    """Thin, typed access to the DLL's functions."""
 
     def __init__(self, dll_path: str | os.PathLike | None = None):
         dll_path = Path(dll_path) if dll_path else VENDOR_DIR / "DJI_guidance.dll"
         if not dll_path.exists():
-            raise FileNotFoundError(f"Hittar inte {dll_path}")
+            raise FileNotFoundError(tr("{path} not found – run tools/fetch_sdk.py", path=dll_path))
         if hasattr(os, "add_dll_directory"):
             self._dll_dir = os.add_dll_directory(str(dll_path.parent))
         self.dll = C.CDLL(str(dll_path))
@@ -212,14 +217,14 @@ class GuidanceSDK:
             self._fn[name] = f
         self._callback_ref = None
 
-    # -- hjälpare
+    # -- helpers
     def _call(self, name, *args, check=True):
         rc = self._fn[name](*args)
         if check and rc:
             raise GuidanceError(name, rc)
         return rc
 
-    # -- livscykel
+    # -- lifecycle
     def reset_config(self):
         return self._call("reset_config", check=False)
 
@@ -237,10 +242,10 @@ class GuidanceSDK:
 
     def set_event_handler(self, py_func):
         cb = CALLBACK(py_func)
-        self._callback_ref = cb  # måste hållas vid liv
+        self._callback_ref = cb  # must be kept alive while the DLL may call it
         return self._call("set_sdk_event_handler", cb)
 
-    # -- prenumerationer
+    # -- subscriptions
     def select_imu(self):
         self._fn["select_imu"]()
 
@@ -296,11 +301,11 @@ class GuidanceSDK:
         return self._call("set_exposure_param", C.byref(p), check=False)
 
     def reset_exposure(self, vbus: int) -> int:
-        p = ExposureParam(10.0, 0.0, 0, 1, vbus)  # 0/0 => tillbaka till standard-AEC
+        p = ExposureParam(10.0, 0.0, 0, 1, vbus)  # 0/0 => back to default AEC
         return self._call("set_exposure_param", C.byref(p), check=False)
 
     def extra_info(self) -> dict:
-        """Odokumenterade anrop. Körs bara på uttrycklig begäran."""
+        """Undocumented calls. Only run on explicit request."""
         info = {}
         info["is_libusb_connected"] = bool(self._fn["is_libusb_connected"]())
         info["is_board_ready"] = bool(self._fn["is_board_ready"]())

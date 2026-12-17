@@ -1,7 +1,7 @@
-"""En bakgrundstråd som kör blockerande källanrop (anslut, tillämpa, koppla från) i tur och ordning.
+"""A background thread that runs blocking source calls (connect, apply, disconnect) one at a time.
 
-Resultat och fel levereras tillbaka till GUI-tråden via Qt-signaler, så
-callbacks körs alltid i GUI-tråden.
+Results and errors are delivered back to the GUI thread through Qt signals,
+so callbacks always run in the GUI thread.
 """
 from __future__ import annotations
 
@@ -16,9 +16,9 @@ Callback = Optional[Callable[[Any], None]]
 
 
 class Worker(QtCore.QObject):
-    _done = QtCore.Signal(object, object)  # (callback, resultat)
-    _failed = QtCore.Signal(str, object)  # (meddelande, felcallback)
-    error = QtCore.Signal(str)  # för loggning i GUI:t
+    _done = QtCore.Signal(object, object)  # (callback, result)
+    _failed = QtCore.Signal(str, object)  # (message, error callback)
+    error = QtCore.Signal(str)  # for logging in the GUI
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -28,7 +28,7 @@ class Worker(QtCore.QObject):
         threading.Thread(target=self._run, daemon=True, name="source-worker").start()
 
     def submit(self, fn: Callable[[], Any], on_done: Callback = None, label: str = "", on_error: Callback = None) -> None:
-        """Kör fn() i arbetstråden. on_done(resultat) / on_error(meddelande) körs i GUI-tråden."""
+        """Runs fn() in the worker thread. on_done(result) / on_error(message) run in the GUI thread."""
         self._jobs.put((fn, on_done, label, on_error))
 
     def _run(self) -> None:

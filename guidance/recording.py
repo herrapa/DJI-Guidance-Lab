@@ -1,12 +1,12 @@
-"""Inspelning och uppspelning av Guidance-data i ett enkelt binärformat (.grec).
+"""Recording and playback of Guidance data in a simple binary format (.grec).
 
-Filformat:
+File format:
     b"GUIDREC1"
-    u32 len + JSON (enhetsinfo)
-    poster: u8 event_type, f64 t_host, u32 len, payload
-      event_type 0 (bild): <IIHH frame_index,time_stamp,width,height> u8 n,
-                           n * (u8 kind_idx, u8 vbus, bilddata)
-      övriga: den råa C-strukturen som SDK:t levererade
+    u32 len + JSON (device info)
+    records: u8 event_type, f64 t_host, u32 len, payload
+      event_type 0 (image): <IIHH frame_index,time_stamp,width,height> u8 n,
+                            n * (u8 kind_idx, u8 vbus, image data)
+      others: the raw C struct as delivered by the SDK
 """
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ import numpy as np
 
 from . import sdk
 from .events import STREAM_KINDS, Event, ImageFrame, parse_struct
+from .i18n import tr
 
 MAGIC = b"GUIDREC1"
 KIND_TO_TYPE = {"imu": sdk.E_IMU, "ultrasonic": sdk.E_ULTRASONIC, "velocity": sdk.E_VELOCITY, "obstacle": sdk.E_OBSTACLE_DISTANCE, "motion": sdk.E_MOTION}
@@ -62,11 +63,11 @@ class Recorder:
 
 
 def read_recording(path: str | Path):
-    """Returnerar (info, generator över Event)."""
+    """Returns (info, generator of Event)."""
     f = open(path, "rb")
     if f.read(8) != MAGIC:
         f.close()
-        raise ValueError("Inte en .grec-fil")
+        raise ValueError(tr("Not a .grec file: {path}", path=path))
     (n,) = struct.unpack("<I", f.read(4))
     info = json.loads(f.read(n).decode() or "{}")
 

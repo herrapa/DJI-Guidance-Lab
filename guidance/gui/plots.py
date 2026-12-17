@@ -1,4 +1,4 @@
-"""Graffliken: rullande tidsserier med hover-avläsning."""
+"""The plots tab: rolling time series with hover readout."""
 from __future__ import annotations
 
 import collections
@@ -10,6 +10,7 @@ import pyqtgraph as pg
 from PySide6 import QtCore
 
 from ..events import DIR_ORDER, DIR_SHORT, Event, quat_to_euler_deg
+from ..i18n import tr
 from .theme import DIR_COLOR, TEXT, TEXT_2, XYZ_COLOR
 
 
@@ -21,14 +22,14 @@ class _Plot:
     unit: str
     vline: pg.InfiniteLine
     readout: pg.TextItem
-    buf: collections.deque = field(default_factory=lambda: collections.deque(maxlen=6000))  # (t, värden)
+    buf: collections.deque = field(default_factory=lambda: collections.deque(maxlen=6000))  # (t, values)
 
     def times(self) -> np.ndarray:
         return np.fromiter((b[0] for b in self.buf), np.float64, len(self.buf))
 
 
 class TimeSeriesPanel(pg.GraphicsLayoutWidget):
-    """Ett rutnät av grafer med gemensam, rullande tidsaxel."""
+    """A grid of plots with a shared, rolling time axis."""
 
     def __init__(self, parent=None, window_s: float = 30.0):
         super().__init__(parent)
@@ -39,11 +40,11 @@ class TimeSeriesPanel(pg.GraphicsLayoutWidget):
         self._proxy = pg.SignalProxy(self.scene().sigMouseMoved, rateLimit=30, slot=self._on_mouse_moved)
 
     def add(self, key: str, title: str, unit: str, series: list[tuple[str, str]], row: int, col: int) -> None:
-        """series: [(etikett, färg), ...]"""
+        """series: [(label, color), ...]"""
         item = self.addPlot(row=row, col=col)
         item.setTitle(f"<span style='color:{TEXT}'>{title}</span>")
         item.setLabel("left", unit)
-        item.setLabel("bottom", "tid", "s")
+        item.setLabel("bottom", tr("time"), "s")
         item.showGrid(x=True, y=True, alpha=0.15)
         item.addLegend(offset=(6, 6), labelTextColor=TEXT_2, brush=pg.mkBrush(25, 25, 25, 200))
         curves = [item.plot([], [], pen=pg.mkPen(color, width=2), name=label) for label, color in series]
@@ -101,18 +102,18 @@ class TimeSeriesPanel(pg.GraphicsLayoutWidget):
 
 
 class TelemetryPlots(TimeSeriesPanel):
-    """De sex graferna för Guidance-telemetri, och hur händelser blir punkter i dem."""
+    """The six plots of Guidance telemetry, and how events become points in them."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        dirs = [(DIR_SHORT[v], DIR_COLOR[v]) for v in DIR_ORDER]
+        dirs = [(tr(DIR_SHORT[v]), DIR_COLOR[v]) for v in DIR_ORDER]
         xyz = list(zip(("x", "y", "z"), XYZ_COLOR))
-        self.add("ultra", "Ultraljud", "m", dirs, 0, 0)
-        self.add("obstacle", "Hinderavstånd (fusionerat)", "m", dirs, 0, 1)
-        self.add("vel", "Hastighet, kroppsram", "m/s", xyz, 1, 0)
-        self.add("acc", "Acceleration (IMU)", "m/s²", xyz, 1, 1)
-        self.add("att", "Attityd (IMU-kvaternion)", "°", list(zip(("roll", "pitch", "yaw"), XYZ_COLOR)), 2, 0)
-        self.add("pos", "Position, global (motion)", "m", xyz, 2, 1)
+        self.add("ultra", tr("Ultrasonic"), "m", dirs, 0, 0)
+        self.add("obstacle", tr("Obstacle distance (fused)"), "m", dirs, 0, 1)
+        self.add("vel", tr("Velocity, body frame"), "m/s", xyz, 1, 0)
+        self.add("acc", tr("Acceleration (IMU)"), "m/s²", xyz, 1, 1)
+        self.add("att", tr("Attitude (IMU quaternion)"), "°", list(zip(("roll", "pitch", "yaw"), XYZ_COLOR)), 2, 0)
+        self.add("pos", tr("Position, global (motion)"), "m", xyz, 2, 1)
 
     def push_event(self, ev: Event) -> None:
         t = ev.t_host

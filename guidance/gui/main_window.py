@@ -1,7 +1,7 @@
-"""Huvudfönstret: kopplar ihop källa, arbetstråd, sidopanel och flikar.
+"""The main window: ties together source, worker thread, side panel and tabs.
 
-Dataflöde: källan anropar _sink() från sin egen tråd -> kö -> _tick() i
-GUI-tråden (var 30:e ms) uppdaterar telemetri, inspelning och vyer.
+Data flow: the source calls _sink() from its own thread -> queue -> _tick()
+in the GUI thread (every 30 ms) updates telemetry, recording and views.
 """
 from __future__ import annotations
 
@@ -13,8 +13,10 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
+from ..events import KIND_NAMES
+from ..i18n import LANGUAGES, N_, current_language, set_language, tr
 from ..recording import Recorder
 from ..sources import PlaybackSource, SdkSource, SimSource, Source, SubscriptionConfig
 from ..telemetry import EventStats, TelemetryState
@@ -36,17 +38,18 @@ CAPTURES_DIR = ROOT / "captures"
 SOURCE_DEVICE, SOURCE_SIMULATOR, SOURCE_PLAYBACK = range(3)
 PLAYBACK_SPEEDS = [0.25, 0.5, 1.0, 2.0, 4.0]
 TICK_MS = 30
-SLOW_REFRESH_S = 0.066  # grafer, rådata, översikt och statusrad (~15 Hz)
+SLOW_REFRESH_S = 0.066  # plots, raw data, overview and status bar (~15 Hz)
 CLOUD_REFRESH_S = 0.1
 MAX_EVENTS_PER_TICK = 2000
+SETTINGS = ("GuidanceLab", "GuidanceLab")  # QSettings organization, application
 
 
 class ConnState(enum.Enum):
-    DISCONNECTED = "Frånkopplad"
-    BUSY = "Arbetar…"
-    CONNECTED = "Ansluten"
-    STREAMING = "Strömmar"
-    FAILED = "Fel"
+    DISCONNECTED = N_("Disconnected")
+    BUSY = N_("Working…")
+    CONNECTED = N_("Connected")
+    STREAMING = N_("Streaming")
+    FAILED = N_("Error")
 
     @property
     def is_connected(self) -> bool:
@@ -54,7 +57,7 @@ class ConnState(enum.Enum):
 
 
 class MainWindow(QtWidgets.QMainWindow):
-    _log_requested = QtCore.Signal(str)  # loggning från källornas trådar
+    _log_requested = QtCore.Signal(str)  # logging from the sources' threads
 
     def __init__(self):
         super().__init__()
@@ -75,6 +78,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._last_cloud = 0.0
         self._last_slow = 0.0
 
+        self._build_menu()
         self._build_toolbar()
         self._build_tabs()
         self._build_side_panel()
@@ -86,24 +90,44 @@ class MainWindow(QtWidgets.QMainWindow):
         self.timer.start(TICK_MS)
 
     # ------------------------------------------------------------------ UI
+    def _build_menu(self) -> None:
+        menu = self.menuBar().addMenu(tr("&View"))
+        language_menu = menu.addMenu(tr("Language"))
+        group = QtGui.QActionGroup(self)
+        for code, name in LANGUAGES.items():
+            action = language_menu.addAction(name)
+            action.setCheckable(True)
+            action.setChecked(code == current_language())
+            action.triggered.connect(lambda _checked=False, c=code: self._choose_language(c))
+            group.addAction(action)
+
+    def _choose_language(self, code: str) -> None:
+        QtCore.QSettings(*SETTINGS).setValue("language", code)
+        if code == current_language():
+            return
+        previous = current_language()
+        set_language(code)  # show the message in the chosen language...
+        QtWidgets.QMessageBox.information(self, tr("Language"), tr("The new language is used the next time Guidance Lab starts."))
+        set_language(previous)  # ...but keep this session consistent until restart
+
     def _build_toolbar(self) -> None:
-        tb = self.addToolBar("Huvud")
+        tb = self.addToolBar(tr("Main"))
         tb.setMovable(False)
-        tb.addWidget(QtWidgets.QLabel(" Källa: "))
+        tb.addWidget(QtWidgets.QLabel(" " + tr("Source:") + " "))
         self.source_choice = QtWidgets.QComboBox()
-        self.source_choice.addItems(["Guidance (USB)", "Simulator", "Uppspelning (.grec)…"])
+        self.source_choice.addItems(["Guidance (USB)", tr("Simulator"), tr("Playback (.grec)…")])
         tb.addWidget(self.source_choice)
-        self.connect_button = self._button(tb, "Anslut", self.connect_source)
-        self.disconnect_button = self._button(tb, "Koppla från", self.disconnect_source)
+        self.connect_button = self._button(tb, tr("Connect"), self.connect_source)
+        self.disconnect_button = self._button(tb, tr("Disconnect"), self.disconnect_source)
         tb.addSeparator()
-        self.record_button = self._button(tb, "● Spela in", None, checkable=True)
+        self.record_button = self._button(tb, tr("● Record"), None, checkable=True)
         self.record_button.toggled.connect(self.set_recording)
-        snapshot = self._button(tb, "Ögonblicksbild", self.snapshot)
-        snapshot.setToolTip("Sparar bilder (PNG), djup (.npy), punktmoln (.ply) och telemetri (.json) i captures/")
+        snapshot = self._button(tb, tr("Snapshot"), self.snapshot)
+        snapshot.setToolTip(tr("Saves images (PNG), depth (.npy), point cloud (.ply) and telemetry (.json) in captures/"))
         tb.addSeparator()
-        self.pause_button = self._button(tb, "Paus", None, checkable=True)
+        self.pause_button = self._button(tb, tr("Pause"), None, checkable=True)
         self.pause_button.toggled.connect(self._on_pause_toggled)
-        tb.addWidget(QtWidgets.QLabel(" Hastighet: "))
+        tb.addWidget(QtWidgets.QLabel(" " + tr("Speed:") + " "))
         self.speed_choice = QtWidgets.QComboBox()
         self.speed_choice.addItems([f"{s:g}×" for s in PLAYBACK_SPEEDS])
         self.speed_choice.setCurrentIndex(PLAYBACK_SPEEDS.index(1.0))
@@ -129,13 +153,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self.log_view = QtWidgets.QPlainTextEdit()
         self.log_view.setReadOnly(True)
         self.log_view.setFont(mono_font())
-        for widget, title in ((self.images, "Bilder"), (self.overview, "Översikt"), (self.plots, "Grafer"), (self.cloud, "3D-moln"), (self.raw, "Rådata"), (self.log_view, "Logg")):
+        tabs = ((self.images, tr("Images")), (self.overview, tr("Overview")), (self.plots, tr("Plots")), (self.cloud, tr("3D cloud")), (self.raw, tr("Raw data")), (self.log_view, tr("Log")))
+        for widget, title in tabs:
             self.tabs.addTab(widget, title)
         self.setCentralWidget(self.tabs)
 
     def _build_side_panel(self) -> None:
         self.panel = ControlPanel()
-        dock = QtWidgets.QDockWidget("Konfiguration", self)
+        dock = QtWidgets.QDockWidget(tr("Configuration"), self)
         dock.setFeatures(QtWidgets.QDockWidget.DockWidgetMovable | QtWidgets.QDockWidget.DockWidgetFloatable)
         dock.setWidget(self.panel)
         self.addDockWidget(QtCore.Qt.LeftDockWidgetArea, dock)
@@ -155,10 +180,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.statusBar().addWidget(self.rate_label, 1)
         self.statusBar().addPermanentWidget(self.record_label)
 
-    # ------------------------------------------------------------ tillstånd
+    # ------------------------------------------------------------ state
     def _set_conn_state(self, state: ConnState) -> None:
         self.conn_state = state
-        self.state_label.setText(f"  {state.value}  ")
+        self.state_label.setText(f"  {tr(state.value)}  ")
         busy = state is ConnState.BUSY
         idle = not state.is_connected and not busy
         self.connect_button.setEnabled(idle)
@@ -173,15 +198,15 @@ class MainWindow(QtWidgets.QMainWindow):
         self.log_view.appendPlainText(f"[{datetime.now():%H:%M:%S}] {message}")
 
     def _log_from_any_thread(self, message: str) -> None:
-        self._log_requested.emit(message)  # köas till GUI-tråden
+        self._log_requested.emit(message)  # queued to the GUI thread
 
     def _on_worker_error(self, message: str) -> None:
-        self.log("FEL: " + message)
+        self.log(tr("ERROR: {message}", message=message))
         self.statusBar().showMessage(message.splitlines()[0], 10000)
 
-    # -------------------------------------------------------------- källor
+    # -------------------------------------------------------------- sources
     def _sink(self, ev) -> None:
-        """Anropas från källans tråd."""
+        """Called from the source's thread."""
         self.events.put(ev)
 
     def _create_source(self) -> Source | None:
@@ -190,7 +215,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return SdkSource(self._sink, self._log_from_any_thread)
         if choice == SOURCE_SIMULATOR:
             return SimSource(self._sink, self._log_from_any_thread)
-        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, "Öppna inspelning", str(RECORDINGS_DIR), "Guidance-inspelning (*.grec)")
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self, tr("Open recording"), str(RECORDINGS_DIR), tr("Guidance recording (*.grec)"))
         if not path:
             return None
         return PlaybackSource(self._sink, self._log_from_any_thread, path, speed=self._playback_speed())
@@ -202,17 +227,17 @@ class MainWindow(QtWidgets.QMainWindow):
         self.source = source
         self._reset_views()
         self._set_conn_state(ConnState.BUSY)
-        self.worker.submit(source.open, self._on_opened, "Anslut", on_error=lambda _m: self._on_open_failed(source))
+        self.worker.submit(source.open, self._on_opened, tr("Connect"), on_error=lambda _m: self._on_open_failed(source))
 
     def _on_open_failed(self, source: Source) -> None:
-        self.worker.submit(source.close)  # städa upp halvöppnad källa; fel här loggas bara
+        self.worker.submit(source.close)  # clean up a half-opened source; errors here are only logged
         self.source = None
         self._set_conn_state(ConnState.FAILED)
 
     def _on_opened(self, info: dict) -> None:
         self.info = info or {}
         self.panel.device.show_info(self.info)
-        self.log(f"Ansluten: {self.info.get('source')} · {self.info.get('device_type')} · online={self.info.get('online')}")
+        self.log(tr("Connected: {source} · {device} · online={online}", source=self.info.get("source"), device=self.info.get("device_type"), online=self.info.get("online")))
         self._set_conn_state(ConnState.CONNECTED)
         self.apply_config()
 
@@ -223,16 +248,16 @@ class MainWindow(QtWidgets.QMainWindow):
         cfg = self.panel.subscription.config()
         n_depth = len(set(cfg.depth) | set(cfg.disparity))
         if n_depth > 2 and not cfg.use_device_config and isinstance(source, SdkSource):
-            self.log(f"Obs: djup/disparitet valt för {n_depth} riktningar – SDK:t tillåter troligen bara 2.")
+            self.log(tr("Note: depth/disparity selected for {count} directions – the SDK probably only allows 2.", count=n_depth))
         self.config = cfg
         self._set_conn_state(ConnState.BUSY)
-        self.worker.submit(lambda: source.apply(cfg), self._on_applied, "Tillämpa", on_error=lambda _m: self._set_conn_state(ConnState.CONNECTED))
+        self.worker.submit(lambda: source.apply(cfg), self._on_applied, tr("Apply"), on_error=lambda _m: self._set_conn_state(ConnState.CONNECTED))
 
     def _on_applied(self, warnings: list[str]) -> None:
         for w in warnings or []:
-            self.log("Obs: " + w)
+            self.log(tr("Note: {message}", message=w))
         self._set_conn_state(ConnState.STREAMING)
-        self.log("Prenumeration tillämpad.")
+        self.log(tr("Subscription applied."))
 
     def disconnect_source(self) -> None:
         self.record_button.setChecked(False)
@@ -240,28 +265,28 @@ class MainWindow(QtWidgets.QMainWindow):
         if source is None:
             return
         self._set_conn_state(ConnState.BUSY)
-        self.worker.submit(source.close, lambda _r: self._on_closed(), "Koppla från", on_error=lambda _m: self._on_closed())
+        self.worker.submit(source.close, lambda _r: self._on_closed(), tr("Disconnect"), on_error=lambda _m: self._on_closed())
 
     def _on_closed(self) -> None:
         self.source = None
         self._set_conn_state(ConnState.DISCONNECTED)
-        self.log("Frånkopplad.")
+        self.log(tr("Disconnected."))
 
     def _read_extra_info(self) -> None:
         source = self.source
         if isinstance(source, SdkSource):
-            self.log("Läser extra info…")
-            self.worker.submit(source.extra_info, lambda info: [self.log(f"  {k}: {v}") for k, v in info.items()], "Extra info")
+            self.log(tr("Reading extra info…"))
+            self.worker.submit(source.extra_info, lambda info: [self.log(f"  {k}: {v}") for k, v in info.items()], tr("Extra info"))
 
     def _set_exposure(self, vbus: int, auto: bool, brightness: int, exposure_ms: float, step: float) -> None:
         source = self.source
         if source is not None:
-            self.worker.submit(lambda: source.set_exposure(vbus, auto, brightness, exposure_ms, step), self.log, "Exponering")
+            self.worker.submit(lambda: source.set_exposure(vbus, auto, brightness, exposure_ms, step), self.log, tr("Exposure"))
 
     def _reset_exposure(self, vbus: int) -> None:
         source = self.source
         if source is not None:
-            self.worker.submit(lambda: source.reset_exposure(vbus), self.log, "Exponering")
+            self.worker.submit(lambda: source.reset_exposure(vbus), self.log, tr("Exposure"))
 
     def _playback_speed(self) -> float:
         return PLAYBACK_SPEEDS[self.speed_choice.currentIndex()]
@@ -283,7 +308,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.raw.reset()
         self.overview.show_state(self.state)
 
-    # ----------------------------------------------------------- dataflöde
+    # ----------------------------------------------------------- data flow
     def _tick(self) -> None:
         for _ in range(MAX_EVENTS_PER_TICK):
             try:
@@ -315,7 +340,7 @@ class MainWindow(QtWidgets.QMainWindow):
             try:
                 self.recorder.write(ev)
             except Exception as e:
-                self.log(f"Inspelningsfel: {e}")
+                self.log(tr("Recording error: {error}", error=e))
                 self.record_button.setChecked(False)
 
     def _show_image(self, frame, now: float) -> None:
@@ -332,32 +357,36 @@ class MainWindow(QtWidgets.QMainWindow):
             self.cloud.update_frame(frame, view, cali)
 
     def _update_status_bar(self, now: float) -> None:
-        rates = [f"{kind} {self.stats.current_rate(kind, now):.0f} Hz" for kind in self.stats.kinds if self.stats.current_rate(kind, now) > 0]
+        rates = [
+            f"{tr(KIND_NAMES[kind]) if kind in KIND_NAMES else kind} {self.stats.current_rate(kind, now):.0f} Hz"
+            for kind in self.stats.kinds
+            if self.stats.current_rate(kind, now) > 0
+        ]
         self.rate_label.setText("   ".join(rates))
         if self.recorder is not None:
-            self.record_label.setText(f"<span style='color:{STATUS_CRIT}'>●</span> REC {self.recorder.count} poster, {self.recorder.bytes / 1e6:.1f} MB")
+            self.record_label.setText(f"<span style='color:{STATUS_CRIT}'>●</span> " + tr("REC {count} records, {mb:.1f} MB", count=self.recorder.count, mb=self.recorder.bytes / 1e6))
 
-    # ---------------------------------------------------- inspelning m.m.
+    # ---------------------------------------------------- recording etc.
     def set_recording(self, on: bool) -> None:
         if on and self.recorder is None:
             RECORDINGS_DIR.mkdir(exist_ok=True)
             path = RECORDINGS_DIR / f"guidance_{datetime.now():%Y%m%d_%H%M%S}.grec"
             header = dict(self.info, config=(self.config or SubscriptionConfig()).to_dict())
             self.recorder = Recorder(path, header)
-            self.record_button.setText("■ Stoppa inspelning")
-            self.log(f"Spelar in till {path}")
+            self.record_button.setText(tr("■ Stop recording"))
+            self.log(tr("Recording to {path}", path=path))
         elif not on and self.recorder is not None:
             self.recorder.close()
-            self.log(f"Inspelning sparad: {self.recorder.path} ({self.recorder.count} poster)")
+            self.log(tr("Recording saved: {path} ({count} records)", path=self.recorder.path, count=self.recorder.count))
             self.recorder = None
-            self.record_button.setText("● Spela in")
+            self.record_button.setText(tr("● Record"))
             self.record_label.setText("")
 
     def snapshot(self) -> None:
         directory = CAPTURES_DIR / f"{datetime.now():%Y%m%d_%H%M%S}"
         written = save_snapshot(directory, self.state, self.info, self.panel.view.depth_view())
-        self.log(f"Ögonblicksbild sparad i {directory} ({len(written)} filer)")
-        self.statusBar().showMessage(f"Sparat i {directory}", 6000)
+        self.log(tr("Snapshot saved in {path} ({count} files)", path=directory, count=len(written)))
+        self.statusBar().showMessage(tr("Saved in {path}", path=directory), 6000)
 
     def closeEvent(self, e) -> None:
         self.set_recording(False)
@@ -369,9 +398,19 @@ class MainWindow(QtWidgets.QMainWindow):
         super().closeEvent(e)
 
 
+def _pick_language(argv) -> str:
+    """--lang xx on the command line, else the saved choice, else English."""
+    if "--lang" in argv:
+        i = argv.index("--lang")
+        if i + 1 < len(argv):
+            return argv[i + 1]
+    return str(QtCore.QSettings(*SETTINGS).value("language", "en"))
+
+
 def main(argv=None) -> int:
     argv = sys.argv if argv is None else argv
     app = QtWidgets.QApplication(argv)
+    set_language(_pick_language(argv))
     apply_theme(app)
     window = MainWindow()
     if "--sim" in argv:

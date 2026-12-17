@@ -1,4 +1,4 @@
-"""Gemensamt för alla datakällor: prenumerationsval och basklassen Source."""
+"""Shared by all data sources: the subscription choice and the Source base class."""
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
@@ -6,6 +6,7 @@ from typing import Callable
 
 from .. import sdk
 from ..events import Event
+from ..i18n import tr
 
 FREQ_HZ = {sdk.FREQ_5HZ: 5, sdk.FREQ_10HZ: 10, sdk.FREQ_20HZ: 20}
 
@@ -33,7 +34,7 @@ Log = Callable[[str], None]
 
 
 class Source:
-    name = "källa"
+    name = "source"
 
     def __init__(self, sink: Sink, log: Log):
         self.sink = sink
@@ -46,10 +47,10 @@ class Source:
         return []
 
     def set_exposure(self, vbus, auto, brightness, exposure_ms, step) -> str:
-        return "Exponering stöds inte av denna källa"
+        return tr("This source does not support exposure settings")
 
     def reset_exposure(self, vbus) -> str:
-        return "Exponering stöds inte av denna källa"
+        return tr("This source does not support exposure settings")
 
     def extra_info(self) -> dict:
         return {}

@@ -1,7 +1,8 @@
-r"""Startar Guidance Lab.
+r"""Starts Guidance Lab.
 
-    .venv\Scripts\python guidance_lab.py          # riktig Guidance via USB
-    .venv\Scripts\python guidance_lab.py --sim    # simulatorn
+    .venv\Scripts\python guidance_lab.py              # real Guidance over USB
+    .venv\Scripts\python guidance_lab.py --sim        # simulator
+    .venv\Scripts\python guidance_lab.py --lang sv    # Swedish UI (default: English or the saved choice)
 """
 import sys
 

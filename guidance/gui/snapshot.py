@@ -1,4 +1,4 @@
-"""Ögonblicksbilder: sparar senaste bilder, djup, punktmoln och telemetri till en mapp."""
+"""Snapshots: saves the latest images, depth, point cloud and telemetry to a folder."""
 from __future__ import annotations
 
 import json
@@ -8,7 +8,7 @@ import numpy as np
 from PySide6 import QtGui
 
 from .. import geometry
-from ..events import DIR_SHORT
+from ..events import DIR_KEY
 from ..telemetry import TelemetryState
 from .depth_view import DepthView
 
@@ -25,7 +25,7 @@ def _save_png(path: Path, image: np.ndarray) -> None:
 
 def _write_ply(path: Path, points: np.ndarray) -> None:
     header = (
-        "ply\nformat ascii 1.0\ncomment Guidance, kroppsram: x fram, y hoger, z ned\n"
+        "ply\nformat ascii 1.0\ncomment Guidance, body frame: x forward, y right, z down\n"
         f"element vertex {len(points)}\nproperty float x\nproperty float y\nproperty float z\nend_header\n"
     )
     with open(path, "w") as fh:
@@ -34,7 +34,7 @@ def _write_ply(path: Path, points: np.ndarray) -> None:
 
 
 def save_snapshot(directory: Path, state: TelemetryState, info: dict, view: DepthView) -> list[Path]:
-    """Sparar ofiltrerad data (rå djupdata, inte brusfiltrerad visning). Returnerar skrivna filer."""
+    """Saves unfiltered data (raw depth, not the noise-filtered display). Returns the files written."""
     directory.mkdir(parents=True, exist_ok=True)
     cali = info.get("cali")
     written: list[Path] = []
@@ -47,7 +47,7 @@ def save_snapshot(directory: Path, state: TelemetryState, info: dict, view: Dept
     frame = state.image
     if frame is not None:
         for kind, vbus, arr in frame.streams():
-            name = f"{DIR_SHORT[vbus]}_{kind}"
+            name = f"{DIR_KEY[vbus]}_{kind}"
             if kind.startswith("grey"):
                 _save_png(out(f"{name}.png"), arr)
                 continue
@@ -59,9 +59,9 @@ def save_snapshot(directory: Path, state: TelemetryState, info: dict, view: Dept
             for kind, vbus in frame.depth_sources()
         ]
         if clouds:
-            _write_ply(out("punktmoln_kroppsram.ply"), np.concatenate(clouds))
+            _write_ply(out("point_cloud_body_frame.ply"), np.concatenate(clouds))
 
     telemetry = state.to_json()
     telemetry["info"] = info
-    out("telemetri.json").write_text(json.dumps(telemetry, indent=2, default=str), encoding="utf-8")
+    out("telemetry.json").write_text(json.dumps(telemetry, indent=2, default=str), encoding="utf-8")
     return written
