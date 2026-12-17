@@ -54,6 +54,11 @@ tests/                       unit tests for the core and the translations
   must never raise back into C.
 - **Blocking calls** (`open`, `apply`, `close`, exposure) go through `gui/worker.py`, one at a time,
   so the GUI never waits on the device. Results come back to the GUI thread as Qt signals.
+  Closing the window while such a call runs (connecting can take ~20 s) is deferred until it has
+  finished, so the device is always released.
+- **A source that stops by itself** (e.g. a playback file that disappears) calls
+  `Source.report_stopped()`; the GUI then drops the source and shows the error instead of
+  staying in "Streaming".
 - **Only the newest image** is drawn per tick; telemetry is plotted in full. Plots, raw data and the
   overview refresh at ~15 Hz, the 3D cloud at ≤10 Hz and only while its tab is visible.
 - **Depth for display** goes through `DepthView` (`gui/depth_view.py`): optional noise filter, then

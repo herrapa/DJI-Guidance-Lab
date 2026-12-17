@@ -102,6 +102,12 @@ class SimSource(Source):
         return t.reshape(self.height, self.width), mat, p, t
 
     def _run(self):
+        try:
+            self._simulate()
+        except Exception as e:
+            self.report_stopped(e)
+
+    def _simulate(self):
         t0 = time.time()
         next_img = next_tel = t0
         pos = np.zeros(3, np.float32)

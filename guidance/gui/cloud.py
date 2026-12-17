@@ -78,7 +78,7 @@ class CloudView(QtWidgets.QWidget):
         points, colors = [], []
         for kind, vbus in frame.depth_sources():
             depth = view.filtered((kind, vbus), frame, frame.depth_of(kind, vbus, cali_list))
-            pts, (rows, cols) = geometry.depth_to_points(depth, geometry.cali_for(cali_list, vbus), vbus, step=self.step.value(), max_range=view.dmax * 1.5)
+            pts, (rows, cols) = geometry.depth_to_points(depth, geometry.cali_for(cali_list, vbus), vbus, step=self.step.value())
             points.append(pts)
             colors.append(self._colors(pts, vbus, frame, rows, cols, view))
         if not points:

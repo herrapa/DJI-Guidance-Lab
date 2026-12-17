@@ -62,17 +62,25 @@ class Recorder:
             pass
 
 
-def read_recording(path: str | Path):
-    """Returns (info, generator of Event)."""
-    f = open(path, "rb")
+def _read_header(f) -> dict:
     if f.read(8) != MAGIC:
-        f.close()
-        raise ValueError(tr("Not a .grec file: {path}", path=path))
+        raise ValueError(tr("Not a .grec file: {path}", path=f.name))
     (n,) = struct.unpack("<I", f.read(4))
-    info = json.loads(f.read(n).decode() or "{}")
+    return json.loads(f.read(n).decode() or "{}")
+
+
+def read_recording(path: str | Path):
+    """Returns (info, generator of Event).
+
+    The file is only held open while the generator runs, so an info-only read
+    (or a generator that is closed before it starts) leaves no open handle.
+    """
+    with open(path, "rb") as f:
+        info = _read_header(f)
 
     def gen():
-        try:
+        with open(path, "rb") as f:
+            _read_header(f)
             while True:
                 hdr = f.read(13)
                 if len(hdr) < 13:
@@ -87,8 +95,6 @@ def read_recording(path: str | Path):
                     ev = parse_struct(etype, payload, t_host)
                     if ev is not None:
                         yield ev
-        finally:
-            f.close()
 
     return info, gen()
 

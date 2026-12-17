@@ -19,6 +19,7 @@ CAM_TO_BODY = {
 }
 
 DEFAULT_CALI = (160.0, 120.0, 240.0, 0.15)  # cu, cv, focal, baseline (typical Guidance values)
+MAX_RANGE_M = 20.0  # Guidance's specified maximum depth; anything beyond is noise
 
 
 def usable_cali(cali) -> tuple[float, float, float, float]:
@@ -57,7 +58,7 @@ def pixel_rays(width: int, height: int, cali) -> np.ndarray:
     return np.stack([(u - cu) / f, (v - cv) / f, np.ones_like(u)], axis=-1)
 
 
-def depth_to_points(depth_m: np.ndarray, cali, vbus: int | None = None, step: int = 2, max_range: float = 20.0):
+def depth_to_points(depth_m: np.ndarray, cali, vbus: int | None = None, step: int = 2, max_range: float = MAX_RANGE_M):
     """Depth image (meters, NaN = invalid) -> points (N,3) in body or camera frame, plus pixel indices."""
     h, w = depth_m.shape
     rays = pixel_rays(w, h, cali)[::step, ::step]

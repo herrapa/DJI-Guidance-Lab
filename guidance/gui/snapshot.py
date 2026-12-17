@@ -55,7 +55,8 @@ def save_snapshot(directory: Path, state: TelemetryState, info: dict, view: Dept
             np.save(out(f"{name}_m.npy"), depth.astype(np.float32))
             _save_png(out(f"{name}.png"), view.colorize(depth))
         clouds = [
-            geometry.depth_to_points(frame.depth_of(kind, vbus, cali), geometry.cali_for(cali, vbus), vbus, step=1, max_range=view.dmax * 1.5)[0]
+            # fixed sensor range, not the display range: the export must not depend on the color settings
+            geometry.depth_to_points(frame.depth_of(kind, vbus, cali), geometry.cali_for(cali, vbus), vbus, step=1)[0]
             for kind, vbus in frame.depth_sources()
         ]
         if clouds:

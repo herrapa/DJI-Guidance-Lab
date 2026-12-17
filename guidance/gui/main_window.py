@@ -58,6 +58,7 @@ class ConnState(enum.Enum):
 
 class MainWindow(QtWidgets.QMainWindow):
     _log_requested = QtCore.Signal(str)  # logging from the sources' threads
+    _source_stopped = QtCore.Signal(object, str)  # (source, message), from a source's thread
 
     def __init__(self):
         super().__init__()
@@ -66,6 +67,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.worker = Worker(self)
         self.worker.error.connect(self._on_worker_error)
         self._log_requested.connect(self.log)
+        self._source_stopped.connect(self._on_source_stopped)
+        self._close_requested = False  # window close deferred until a device operation finishes
         self.events: queue.SimpleQueue = queue.SimpleQueue()
         self.source: Source | None = None
         self.info: dict = {}
@@ -193,6 +196,8 @@ class MainWindow(QtWidgets.QMainWindow):
         is_playback = isinstance(self.source, PlaybackSource) and state.is_connected
         self.pause_button.setEnabled(is_playback)
         self.speed_choice.setEnabled(is_playback)
+        if self._close_requested and not busy:
+            QtCore.QTimer.singleShot(0, self.close)  # the deferred close can go ahead now
 
     def log(self, message: str) -> None:
         self.log_view.appendPlainText(f"[{datetime.now():%H:%M:%S}] {message}")
@@ -224,22 +229,32 @@ class MainWindow(QtWidgets.QMainWindow):
         source = self._create_source()
         if source is None:
             return
+        source.on_stopped = lambda message, s=source: self._source_stopped.emit(s, message)
         self.source = source
         self._reset_views()
         self._set_conn_state(ConnState.BUSY)
-        self.worker.submit(source.open, self._on_opened, tr("Connect"), on_error=lambda _m: self._on_open_failed(source))
+        self.worker.submit(source.open, self._on_opened, tr("Connect"), on_error=lambda _m: self._abandon_source(source))
 
-    def _on_open_failed(self, source: Source) -> None:
-        self.worker.submit(source.close)  # clean up a half-opened source; errors here are only logged
-        self.source = None
-        self._set_conn_state(ConnState.FAILED)
+    def _abandon_source(self, source: Source) -> None:
+        """Drops a source that failed to open or stopped by itself, and cleans it up in the background."""
+        self.worker.submit(source.close)  # errors here are only logged
+        if source is self.source:
+            self.record_button.setChecked(False)
+            self.source = None
+            self._set_conn_state(ConnState.FAILED)
+
+    def _on_source_stopped(self, source: Source, message: str) -> None:
+        if source is self.source:
+            self.statusBar().showMessage(message, 10000)
+            self._abandon_source(source)
 
     def _on_opened(self, info: dict) -> None:
         self.info = info or {}
         self.panel.device.show_info(self.info)
         self.log(tr("Connected: {source} · {device} · online={online}", source=self.info.get("source"), device=self.info.get("device_type"), online=self.info.get("online")))
         self._set_conn_state(ConnState.CONNECTED)
-        self.apply_config()
+        if not self._close_requested:
+            self.apply_config()
 
     def apply_config(self) -> None:
         source = self.source
@@ -268,6 +283,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.worker.submit(source.close, lambda _r: self._on_closed(), tr("Disconnect"), on_error=lambda _m: self._on_closed())
 
     def _on_closed(self) -> None:
+        self.pause_button.setChecked(False)
         self.source = None
         self._set_conn_state(ConnState.DISCONNECTED)
         self.log(tr("Disconnected."))
@@ -300,6 +316,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.source.paused = paused
 
     def _reset_views(self) -> None:
+        self.pause_button.setChecked(False)
         self.state = TelemetryState()
         self.stats.reset()
         self.auto_range.reset()
@@ -389,6 +406,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self.statusBar().showMessage(tr("Saved in {path}", path=directory), 6000)
 
     def closeEvent(self, e) -> None:
+        if self.conn_state is ConnState.BUSY:
+            # Connecting can block for ~20 s inside the SDK. Closing now would skip
+            # releasing the device, so close once the current operation is done.
+            self._close_requested = True
+            e.ignore()
+            self.log(tr("Closing when the current device operation has finished…"))
+            self.statusBar().showMessage(tr("Closing when the current device operation has finished…"))
+            return
         self.set_recording(False)
         source = self.source
         if source is not None:

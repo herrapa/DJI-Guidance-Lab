@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ctypes as C
 import os
+import sys
 from pathlib import Path
 
 from .i18n import N_, tr
@@ -190,12 +191,24 @@ _FUNCS = {
 VENDOR_DIR = Path(__file__).resolve().parent.parent / "vendor"
 
 
+def libusb0_search_path() -> list[Path]:
+    """Folders searched by the plain LoadLibraryA("libusb0.dll") inside DJI_guidance.dll.
+
+    That call does not search the DLL's own folder or folders added with
+    os.add_dll_directory, so vendor/ is deliberately not in this list.
+    """
+    windows = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+    folders = [Path(sys.executable).parent, windows / "System32", windows, Path.cwd()]
+    folders += [Path(p) for p in os.environ.get("PATH", "").split(os.pathsep) if p]
+    return folders
+
+
 def find_libusb0() -> str | None:
-    """Path to libusb0.dll if it is where Windows will look for it."""
-    candidates = [VENDOR_DIR / "libusb0.dll", Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "libusb0.dll"]
-    for c in candidates:
-        if c.exists():
-            return str(c)
+    """Path to the libusb0.dll that DJI_guidance.dll will load, or None if it won't find one."""
+    for folder in libusb0_search_path():
+        candidate = folder / "libusb0.dll"
+        if candidate.is_file():
+            return str(candidate)
     return None
 
 

@@ -39,6 +39,16 @@ class Source:
     def __init__(self, sink: Sink, log: Log):
         self.sink = sink
         self.log = log
+        # Set by the GUI. Called with an error message, from the source's own
+        # thread, when the source stops by itself (not through close()).
+        self.on_stopped: Callable[[str], None] | None = None
+
+    def report_stopped(self, error: BaseException) -> None:
+        """For a source's thread: log why it stopped and tell the GUI."""
+        message = tr("{source} stopped: {error}", source=tr(self.name), error=repr(error))
+        self.log(message)
+        if self.on_stopped:
+            self.on_stopped(message)
 
     def open(self) -> dict:
         raise NotImplementedError

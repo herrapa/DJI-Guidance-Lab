@@ -46,6 +46,7 @@ MESSAGES = {
     "Recording saved: {path} ({count} records)": "Inspelning sparad: {path} ({count} poster)",
     "Snapshot saved in {path} ({count} files)": "Ögonblicksbild sparad i {path} ({count} filer)",
     "Saved in {path}": "Sparat i {path}",
+    "Closing when the current device operation has finished…": "Stänger när den pågående enhetsåtgärden är klar…",
     # --- sources -----------------------------------------------------------------
     "Found libusb0.dll: {path}": "libusb0.dll hittad: {path}",
     "WARNING: libusb0.dll not found. Install the libusb-win32 driver for Guidance (see README).": "VARNING: libusb0.dll hittades inte. Installera libusb-win32-drivrutinen för Guidance (se README).",
@@ -60,6 +61,8 @@ MESSAGES = {
     "Image frequency: {error}": "Bildfrekvens: {error}",
     "Reset exposure ({direction}): {error}": "Återställ exponering ({direction}): {error}",
     "This source does not support exposure settings": "Exponering stöds inte av denna källa",
+    "{source} stopped: {error}": "{source} stoppade: {error}",
+    "Playback": "Uppspelning",
     "Playback: {path}": "Uppspelning: {path}",
     "Opened recording {path}": "Öppnade inspelning {path}",
     "Playback shows what was recorded; the subscription settings have no effect.": "Uppspelning visar det som spelades in; prenumerationsvalen påverkar inte.",
