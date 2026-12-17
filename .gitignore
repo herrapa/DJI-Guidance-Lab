@@ -3,13 +3,13 @@
 __pycache__/
 *.pyc
 
-# DJI:s SDK-filer saknar licens för vidarespridning – hämtas med tools/fetch_sdk.py
+# DJI's SDK files have no license for redistribution – download them with tools/fetch_sdk.py
 vendor/DJI_guidance.dll
 vendor/DJI_guidance.h
 
-# Data från enheten (kan innehålla bilder av hemmet/arbetsplatsen)
+# Data from the device (may contain images of your home or workplace)
 recordings/
 captures/
 
-# Loggfil som DJI_guidance.dll skriver i arbetskatalogen
+# Log file that DJI_guidance.dll writes to the working directory
 log.txt
