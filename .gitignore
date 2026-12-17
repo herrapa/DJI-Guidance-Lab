@@ -10,6 +10,16 @@ vendor/DJI_guidance.h
 # Data from the device (may contain images of your home or workplace)
 recordings/
 captures/
+*.grec
+
+# Editors and tools
+.vscode/
+.idea/
+.pytest_cache/
+
+# Windows Explorer
+Thumbs.db
+desktop.ini
 
 # Log file that DJI_guidance.dll writes to the working directory
 log.txt
