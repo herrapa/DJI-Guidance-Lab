@@ -13,6 +13,11 @@ using `ctypes`. The 2013 build of the DLL needs Visual Studio's debug runtime an
 
 The UI is in English by default and can be switched to Swedish (see [Languages](#languages)).
 
+![Images tab: greyscale, depth and disparity streams from two directions](docs/images/images.png)
+
+*Screenshots are from the built-in simulator. More below under [Screenshots](#screenshots);
+code structure and developer notes are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).*
+
 ## 1. Driver (once)
 
 Guidance shows up in Windows as `USB\VID_FFF0&PID_D009` without a driver.
@@ -74,6 +79,24 @@ DJI's repository has no license file, so `DJI_guidance.dll` and `DJI_guidance.h`
 - **Snapshot**: saves PNG, depth as `.npy` (meters, float32), a `.ply` point cloud and `.json` telemetry in `captures/`.
 - **Read extra info**: calls exported but undocumented functions (serial number, firmware versions).
 
+## Screenshots
+
+**Overview** – obstacle distance per direction, ultrasonic range and height above ground.
+
+![Overview tab](docs/images/overview.png)
+
+**Plots** – ultrasonic, obstacle distance, velocity, acceleration, attitude and position over time.
+
+![Plots tab](docs/images/plots.png)
+
+**3D cloud** – the depth images projected into the drone's body frame.
+
+![3D cloud tab](docs/images/cloud.png)
+
+**Raw data** – rate and latest values per data type, with the decoded C struct and a hex dump.
+
+![Raw data tab](docs/images/raw_data.png)
+
 ## Units and formats
 
 | Data | Format from the SDK | Shown as |
@@ -100,49 +123,8 @@ start) or on the command line:
 .venv\Scripts\python guidance_lab.py --lang sv
 ```
 
-All UI text goes through `guidance.i18n.tr()`, with the English text as the message id.
-Translations live in `guidance/locale/<code>.py`. To add a language:
+How to add a language is described in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#translations).
 
-1. Copy `guidance/locale/sv.py` to e.g. `guidance/locale/de.py` and translate the values (keep `{placeholders}`).
-2. Add the language to `LANGUAGES` in `guidance/i18n.py`.
-3. Run the tests. `tests/test_i18n.py` fails if a string is missing, unused, or has mismatched placeholders.
-   `tools\i18n_messages.py --missing de` lists what is left.
+## For developers
 
-New UI text: wrap it in `tr("...")`, or `N_("...")` for module-level constants that are translated where shown.
-
-## Structure
-
-The core (`guidance/`) does not depend on Qt; the user interface lives in `guidance/gui/`.
-
-```
-guidance_lab.py              entry point
-guidance/
-  sdk.py                     ctypes binding for DJI_guidance.dll (MSVC-mangled names)
-  events.py                  data types and decoding of the C structs
-  geometry.py                camera mounting, disparity <-> depth, depth -> 3D
-  filters.py                 depth noise filters (display only)
-  telemetry.py               latest values and rate per event type
-  recording.py               the .grec format
-  i18n.py, locale/           translations
-  sources/                   data sources: device.py (SDK), simulator.py, playback.py
-  gui/
-    main_window.py           main window: ties together source, worker thread, panel and tabs
-    control_panel.py         side panel (device, subscription, display, exposure)
-    image_view.py            images tab and color legend
-    depth_view.py            color maps, distance range, auto range
-    overview.py  plots.py  cloud.py  raw_view.py     the other tabs
-    snapshot.py              snapshots
-    worker.py                worker thread for blocking SDK calls
-    theme.py                 colors and style
-tools/
-  fetch_sdk.py               downloads DJI's DLL and header into vendor/
-  analyze_recording.py       summarizes recordings
-  i18n_messages.py           lists translatable strings / missing translations
-tests/                       unit tests for the core and the translations
-```
-
-### Tests
-
-```powershell
-.venv\Scripts\python -m unittest discover -s tests -v
-```
+Code structure, data flow, threads, tests and translations: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
