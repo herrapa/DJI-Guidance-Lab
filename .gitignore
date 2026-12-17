@@ -1,0 +1,15 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# DJI:s SDK-filer saknar licens för vidarespridning – hämtas med tools/fetch_sdk.py
+vendor/DJI_guidance.dll
+vendor/DJI_guidance.h
+
+# Data från enheten (kan innehålla bilder av hemmet/arbetsplatsen)
+recordings/
+captures/
+
+# Loggfil som DJI_guidance.dll skriver i arbetskatalogen
+log.txt
