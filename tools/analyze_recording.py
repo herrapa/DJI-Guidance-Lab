@@ -1,13 +1,17 @@
-"""Sammanfattar en eller flera .grec-inspelningar.
+r"""Sammanfattar en eller flera .grec-inspelningar.
 
-    .venv\\Scripts\\python analyze_recording.py recordings\\*.grec
+    .venv\Scripts\python tools\analyze_recording.py                 # alla i recordings\
+    .venv\Scripts\python tools\analyze_recording.py recordings\x.grec
 """
 import collections
 import glob
-import json
 import sys
+from pathlib import Path
 
 import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))  # så att guidance-paketet hittas
 
 from guidance.events import DIR_SHORT, depth_m, disparity_px, quat_to_euler_deg
 from guidance.recording import read_recording
@@ -137,6 +141,6 @@ def analyze(path):
 
 
 if __name__ == "__main__":
-    paths = [p for a in sys.argv[1:] for p in sorted(glob.glob(a))] or sorted(glob.glob("recordings/*.grec"))
+    paths = [p for a in sys.argv[1:] for p in sorted(glob.glob(a))] or sorted(glob.glob(str(ROOT / "recordings" / "*.grec")))
     for p in paths:
         analyze(p)

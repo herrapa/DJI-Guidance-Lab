@@ -8,10 +8,9 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from . import sdk
+from . import geometry, sdk
 
 # Index = e_vbus_index-värdet (det SDK:t använder som index i arrayerna)
-DIRS = [0, 1, 2, 3, 4]
 DIR_NAMES = {
     0: "Ned (VBUS5)",
     1: "Fram (VBUS1)",
@@ -54,6 +53,26 @@ class ImageFrame(Event):
     depth: dict = field(default_factory=dict)  # meter * 128
     disparity: dict = field(default_factory=dict)  # pixlar * 16
 
+    def streams(self):
+        """(kind, vbus, array) för alla bildströmmar, i visningsordning."""
+        for vbus in DIR_ORDER:
+            for kind in STREAM_KINDS:
+                arr = getattr(self, kind).get(vbus)
+                if arr is not None:
+                    yield kind, vbus, arr
+
+    def depth_sources(self):
+        """(kind, vbus) som ger djup: djupbilder, plus disparitet där djup saknas för riktningen."""
+        out = [("depth", v) for v in self.depth]
+        out += [("disparity", v) for v in self.disparity if v not in self.depth]
+        return out
+
+    def depth_of(self, kind: str, vbus: int, cali_list) -> np.ndarray:
+        """Djup i meter (NaN = ogiltig) för en djup- eller disparitetsström."""
+        if kind == "depth":
+            return depth_m(self.depth[vbus])
+        return geometry.disparity_to_depth(disparity_px(self.disparity[vbus]), geometry.cali_for(cali_list, vbus))
+
 
 @dataclass
 class Imu(Event):
@@ -90,16 +109,15 @@ class Motion(Event):
     imu_index: int = 0
 
 
-EVENT_CLASSES = {c.__name__: c for c in (ImageFrame, Imu, Ultrasonic, Velocity, Obstacle, Motion)}
-
-
 def depth_m(raw: np.ndarray) -> np.ndarray:
+    """SDK:ts djup (int16, meter·128) -> meter, NaN där ogiltigt."""
     d = raw.astype(np.float32) / 128.0
     d[raw <= 0] = np.nan
     return d
 
 
 def disparity_px(raw: np.ndarray) -> np.ndarray:
+    """SDK:ts disparitet (int16, pixlar·16) -> pixlar, NaN där ogiltigt."""
     d = raw.astype(np.float32) / 16.0
     d[raw <= 0] = np.nan
     return d

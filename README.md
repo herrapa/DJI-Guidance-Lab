@@ -6,8 +6,8 @@ sensorerna, ultraljud, fusionerat hinderavstånd, hastighet, IMU (acceleration +
 attityd) och "motion" (global position och hastighet), plus ett 3D-punktmoln.
 
 Byggt i **Python 3.9 + PySide6 (Qt) + pyqtgraph + numpy**. Kommunikationen sker via DJI:s officiella
-SDK-DLL ([dji-sdk/Guidance-SDK](https://github.com/dji-sdk/Guidance-SDK), `lib/2010/x64/DJI_guidance.dll`,
-kopierad till `vendor/`), som anropas med `ctypes`.
+SDK-DLL ([dji-sdk/Guidance-SDK](https://github.com/dji-sdk/Guidance-SDK), `lib/2010/x64/DJI_guidance.dll`),
+som anropas med `ctypes`. 2013-versionen av DLL:en kräver Visual Studios debug-runtime och fungerar inte.
 
 ## 1. Drivrutin (en gång)
 
@@ -37,7 +37,16 @@ Simulatorn går att köra utan hårdvara:
 .venv\Scripts\python guidance_lab.py --sim
 ```
 
-Ny maskin: `python -m venv .venv` och sedan `.venv\Scripts\pip install -r requirements.txt`.
+### Ny maskin
+
+```powershell
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+.venv\Scripts\python tools\fetch_sdk.py
+```
+
+DJI:s repo saknar licensfil, så `DJI_guidance.dll` och `DJI_guidance.h` ligger inte i Git.
+`tools/fetch_sdk.py` hämtar dem till `vendor/` från en fast commit och kontrollerar SHA-256.
 
 ## 3. Användning
 
@@ -55,6 +64,7 @@ Ny maskin: `python -m venv .venv` och sedan `.venv\Scripts\pip install -r requir
   - *Logg*: SDK-anrop, varningar och fel.
 - **Exponering**: auto (AEC med målljusstyrka) eller konstant exponeringstid per sensor.
 - **Spela in**: allt som kommer in sparas i `recordings/*.grec` och kan spelas upp i 0,25–4× hastighet.
+  `tools\analyze_recording.py` sammanfattar inspelningar (frekvenser, luckor, giltigt djup, mättade kameror m.m.).
 - **Ögonblicksbild**: sparar PNG, djup som `.npy` (meter, float32), punktmoln `.ply` och telemetri `.json` i `captures/`.
 - **Läs extra info**: anropar exporterade men odokumenterade funktioner (serienummer, firmwareversioner).
 
@@ -73,16 +83,39 @@ Ny maskin: `python -m venv .venv` och sedan `.venv\Scripts\pip install -r requir
 Riktningsindex följer `e_vbus_index`: 0 = ned (VBUS5), 1 = fram, 2 = höger, 3 = bak, 4 = vänster
 (monterat som på M100). I 3D-vyn är nedåtsensorns rotation kring vertikalaxeln en gissning.
 
+Guidance skickar `frame_index` = 0 i varje bild; använd `time_stamp` (ms) för att ordna data i tid.
+
 ## Struktur
 
+Kärnan (`guidance/`) har inget beroende av Qt; gränssnittet ligger i `guidance/gui/`.
+
 ```
-guidance_lab.py          start
-guidance/sdk.py          ctypes-bindning mot DJI_guidance.dll (MSVC-manglade namn)
-guidance/events.py       datatyper och avkodning av C-strukturerna
-guidance/sources.py      källor: SDK, simulator, uppspelning
-guidance/recording.py    .grec-format
-guidance/geometry.py     kameramontering, djup -> 3D
-guidance/widgets.py      bildrutor, översikt, grafer, 3D, rådata
-guidance/app.py          huvudfönstret
-vendor/                  DJI_guidance.dll + DJI_guidance.h
+guidance_lab.py              start
+guidance/
+  sdk.py                     ctypes-bindning mot DJI_guidance.dll (MSVC-manglade namn)
+  events.py                  datatyper och avkodning av C-strukturerna
+  geometry.py                kameramontering, disparitet <-> djup, djup -> 3D
+  filters.py                 brusfilter för djup (bara visning)
+  telemetry.py               senaste värden och frekvens per händelsetyp
+  recording.py               .grec-formatet
+  sources/                   datakällor: device.py (SDK), simulator.py, playback.py
+  gui/
+    main_window.py           huvudfönstret: kopplar ihop källa, arbetstråd, panel och flikar
+    control_panel.py         sidopanelen (enhet, prenumeration, visning, exponering)
+    image_view.py            bildfliken och färglegenden
+    depth_view.py            färgskalor, avståndsintervall, auto-intervall
+    overview.py  plots.py  cloud.py  raw_view.py     övriga flikar
+    snapshot.py              ögonblicksbilder
+    worker.py                arbetstråd för blockerande SDK-anrop
+    theme.py                 färger och stil
+tools/
+  fetch_sdk.py               hämtar DJI:s DLL och header till vendor/
+  analyze_recording.py       sammanfattar inspelningar
+tests/                       enhetstester för kärnan
+```
+
+### Tester
+
+```powershell
+.venv\Scripts\python -m unittest discover -s tests -v
 ```

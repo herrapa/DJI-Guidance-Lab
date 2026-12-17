@@ -22,12 +22,32 @@ DEFAULT_CALI = (160.0, 120.0, 240.0, 0.15)  # cu, cv, focal, baseline (typiska G
 
 
 def usable_cali(cali) -> tuple[float, float, float, float]:
+    """(cu, cv, fokal, baslinje). Ersätter saknad/nollad kalibrering (t.ex. offline-sensor) med typvärden."""
     if cali is None:
         return DEFAULT_CALI
     cu, cv, f, b = cali
     if f <= 1 or b <= 0:
         return DEFAULT_CALI
     return float(cu), float(cv), float(f), float(b)
+
+
+def cali_for(cali_list, vbus: int) -> tuple[float, float, float, float]:
+    """Kalibreringen för en sensor ur enhetsinfons lista (som kan saknas eller vara kort)."""
+    if cali_list and 0 <= vbus < len(cali_list):
+        return usable_cali(cali_list[vbus])
+    return DEFAULT_CALI
+
+
+def disparity_to_depth(disp_px: np.ndarray, cali) -> np.ndarray:
+    """Disparitet (px, NaN = ogiltig) -> djup (m) med Z = f·b/d."""
+    _, _, f, b = usable_cali(cali)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return (f * b / disp_px).astype(np.float32)
+
+
+def depth_to_disparity(depth_m: np.ndarray, cali) -> np.ndarray:
+    """Djup (m) -> disparitet (px). Inversen av disparity_to_depth."""
+    return disparity_to_depth(depth_m, cali)  # samma formel: d = f·b/Z
 
 
 def pixel_rays(width: int, height: int, cali) -> np.ndarray:

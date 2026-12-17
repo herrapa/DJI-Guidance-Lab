@@ -1,0 +1,58 @@
+"""Gemensamt för alla datakällor: prenumerationsval och basklassen Source."""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from typing import Callable
+
+from .. import sdk
+from ..events import Event
+
+FREQ_HZ = {sdk.FREQ_5HZ: 5, sdk.FREQ_10HZ: 10, sdk.FREQ_20HZ: 20}
+
+
+@dataclass
+class SubscriptionConfig:
+    grey_left: list = field(default_factory=lambda: [1])
+    grey_right: list = field(default_factory=list)
+    depth: list = field(default_factory=lambda: [1])
+    disparity: list = field(default_factory=list)
+    imu: bool = True
+    ultrasonic: bool = True
+    velocity: bool = True
+    obstacle: bool = True
+    motion: bool = True
+    freq: int = sdk.FREQ_10HZ
+    use_device_config: bool = False
+
+    def to_dict(self):
+        return asdict(self)
+
+
+Sink = Callable[[Event], None]
+Log = Callable[[str], None]
+
+
+class Source:
+    name = "källa"
+
+    def __init__(self, sink: Sink, log: Log):
+        self.sink = sink
+        self.log = log
+
+    def open(self) -> dict:
+        raise NotImplementedError
+
+    def apply(self, cfg: SubscriptionConfig) -> list[str]:
+        return []
+
+    def set_exposure(self, vbus, auto, brightness, exposure_ms, step) -> str:
+        return "Exponering stöds inte av denna källa"
+
+    def reset_exposure(self, vbus) -> str:
+        return "Exponering stöds inte av denna källa"
+
+    def extra_info(self) -> dict:
+        return {}
+
+    def close(self):
+        pass

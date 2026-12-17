@@ -1,0 +1,141 @@
+"""Riktig Guidance via DJI:s SDK-DLL."""
+from __future__ import annotations
+
+import ctypes as C
+import time
+
+from .. import sdk
+from ..events import DIR_NAMES, Event, parse_image_pointer, parse_struct
+from .base import Source, SubscriptionConfig
+
+DEVICE_TYPES = {0: "Guidance", 1: "Guidance Lite"}
+
+
+class SdkSource(Source):
+    name = "Guidance (USB)"
+
+    def __init__(self, sink, log):
+        super().__init__(sink, log)
+        self.sdk: sdk.GuidanceSDK | None = None
+        self.width, self.height = 320, 240
+        self.started = False
+        self.inited = False
+        self.unknown_events = 0
+
+    def open(self) -> dict:
+        lib = sdk.find_libusb0()
+        if lib:
+            self.log(f"libusb0.dll hittad: {lib}")
+        else:
+            self.log("VARNING: libusb0.dll hittades inte. Installera libusb-win32-drivrutinen för Guidance (se README).")
+        self.sdk = sdk.GuidanceSDK()
+        self.log("DJI_guidance.dll laddad. Väntar på att Guidance ska bli redo (upp till ~20 s)...")
+        self.sdk.reset_config()
+        try:
+            self.sdk.init_transfer()
+        except Exception:
+            self.sdk.release_transfer()  # som DJI:s exempel gör vid fel
+            raise
+        self.inited = True
+        self.log("init_transfer OK")
+        online = self.sdk.get_online_status()
+        cali = self.sdk.get_stereo_cali()
+        dt = self.sdk.get_device_type()
+        self.width, self.height = self.sdk.get_image_size()
+        self.sdk.set_event_handler(self._callback)
+        return {
+            "source": self.name,
+            "device_type": DEVICE_TYPES.get(dt, f"okänd ({dt})"),
+            "width": self.width,
+            "height": self.height,
+            "online": online,
+            "cali": cali,
+        }
+
+    def _callback(self, etype: int, dlen: int, ptr: int) -> int:
+        try:
+            if not ptr:
+                return 0
+            if etype == sdk.E_IMAGE:
+                ev = parse_image_pointer(ptr, dlen, self.width, self.height)
+            elif etype in sdk.EVENT_STRUCTS:
+                n = C.sizeof(sdk.EVENT_STRUCTS[etype])
+                if 0 < dlen <= 65536:
+                    n = max(n, dlen)
+                ev = parse_struct(etype, C.string_at(ptr, n))
+            else:
+                n = dlen if 0 < dlen <= 65536 else 64
+                ev = Event(kind=f"okänd_{etype}", t_host=time.time(), raw=C.string_at(ptr, n))
+                self.unknown_events += 1
+            if ev is not None:
+                self.sink(ev)
+        except Exception as e:  # får aldrig kasta tillbaka in i C
+            self.log(f"Fel i callback: {e!r}")
+        return 0
+
+    def apply(self, cfg: SubscriptionConfig) -> list[str]:
+        s = self.sdk
+        warnings = []
+        if self.started:
+            s.stop_transfer()
+            time.sleep(0.3)
+            self.started = False
+        s.reset_config()
+        if cfg.use_device_config:
+            warnings.append("Använder konfigurationen som är sparad i enheten (Guidance Assistant).")
+        else:
+            for vbus in cfg.grey_left:
+                rc = s.select_greyscale_image(vbus, True)
+                if rc:
+                    warnings.append(f"Vänster gråskala {DIR_NAMES[vbus]}: {sdk.err_text(rc)}")
+            for vbus in cfg.grey_right:
+                rc = s.select_greyscale_image(vbus, False)
+                if rc:
+                    warnings.append(f"Höger gråskala {DIR_NAMES[vbus]}: {sdk.err_text(rc)}")
+            for vbus in cfg.depth:
+                rc = s.select_depth_image(vbus)
+                if rc:
+                    warnings.append(f"Djup {DIR_NAMES[vbus]}: {sdk.err_text(rc)}")
+            for vbus in cfg.disparity:
+                rc = s.select_disparity_image(vbus)
+                if rc:
+                    warnings.append(f"Disparitet {DIR_NAMES[vbus]}: {sdk.err_text(rc)}")
+            if cfg.imu:
+                s.select_imu()
+            if cfg.ultrasonic:
+                s.select_ultrasonic()
+            if cfg.velocity:
+                s.select_velocity()
+            if cfg.obstacle:
+                s.select_obstacle_distance()
+            if cfg.motion:
+                s.select_motion()
+            rc = s.set_image_frequency(cfg.freq)
+            if rc:
+                warnings.append(f"Bildfrekvens: {sdk.err_text(rc)}")
+        self.width, self.height = s.get_image_size()
+        s.start_transfer()
+        self.started = True
+        return warnings
+
+    def set_exposure(self, vbus, auto, brightness, exposure_ms, step) -> str:
+        rc = self.sdk.set_exposure(vbus, auto, brightness, exposure_ms, step)
+        return f"set_exposure_param({DIR_NAMES[vbus]}): {sdk.err_text(rc)}"
+
+    def reset_exposure(self, vbus) -> str:
+        rc = self.sdk.reset_exposure(vbus)
+        return f"Återställ exponering ({DIR_NAMES[vbus]}): {sdk.err_text(rc)}"
+
+    def extra_info(self) -> dict:
+        return self.sdk.extra_info() if self.sdk else {}
+
+    def close(self):
+        if not self.sdk:
+            return
+        if self.started:
+            self.sdk.stop_transfer()
+            time.sleep(1.0)  # som i DJI:s exempel: invänta ack från enheten
+            self.started = False
+        if self.inited:
+            self.sdk.release_transfer()
+            self.inited = False
